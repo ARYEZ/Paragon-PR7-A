@@ -2001,6 +2001,49 @@ TEST_CASE ("0.7.5: a note let go within 1.17 s rings on ~0.15 s, then damps; a l
     (void) cutLate;
 }
 
+TEST_CASE ("0.7.7: takes unzipped into a folder per part still load (Windows' Extract All)", "[guitar][library]")
+{
+    // The owner's layout: <chosen>/<part N>/<Metal GTX L>/Sustain|Mute|Release/..., one part a string plus the noises.
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("pr7i-077-nested");
+    root.deleteRecursively();
+    juce::WavAudioFormat wav;
+    const auto write = [&] (const juce::File& file, float level)
+    {
+        file.getParentDirectory().createDirectory();
+        juce::AudioBuffer<float> b (1, 4000);
+        for (int i = 0; i < 4000; ++i)
+            b.setSample (0, i, level * (float) std::sin (0.05 * i));
+        std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (file), 44100.0, 1, 24, {}, 0));
+        REQUIRE (w != nullptr);
+        w->writeFromAudioSampleBuffer (b, 0, 4000);
+    };
+    const auto guitar = [&] (int part) { return root.getChildFile ("Metal GTX L part " + juce::String (part) + " of 3").getChildFile ("Metal GTX L"); };
+    write (guitar (1).getChildFile ("Sustain/s0_f00_l1_d_r0.wav"), 0.3f);
+    write (guitar (1).getChildFile ("Mute/s0_f00_l0_d_r0.wav"), 0.3f);
+    write (guitar (2).getChildFile ("Sustain/s1_f00_l1_d_r0.wav"), 0.3f);
+    write (guitar (3).getChildFile ("Release/s0_f00_r0.wav"), 0.3f);
+    write (guitar (3).getChildFile ("FretNoise/n000.wav"), 0.3f);
+    // and a copy of string 1's take straight in the chosen folder (what an import writes): that one wins
+    write (root.getChildFile ("Sustain/s1_f00_l1_d_r0.wav"), 0.6f);
+
+    const auto library = Library::load (root);
+    CHECK (library->count (Articulation::sustain, 0) == 1);
+    CHECK (library->count (Articulation::mute, 0) == 1);
+    CHECK (library->count (Articulation::sustain, 1) == 1);   // once, not twice
+    CHECK (library->noiseTotal() == 2);
+    const auto* top = library->exact (Articulation::sustain, 1, 0, 1, Stroke::down, 0);
+    REQUIRE (top != nullptr);
+    CHECK (top->file == root.getChildFile ("Sustain/s1_f00_l1_d_r0.wav"));
+
+    // Choosing one part's own guitar folder loads that part; choosing its Sustain folder searches from the guitar folder.
+    CHECK (Library::load (guitar (1))->total() == 2);
+    CHECK (Library::load (guitar (1).getChildFile ("Sustain"))->total() == 2);
+    // Too deep (4 levels down) isn't searched.
+    write (root.getChildFile ("a/b/c/d/Sustain/s2_f00_l1_d_r0.wav"), 0.3f);
+    CHECK (Library::load (root)->count (Articulation::sustain, 2) == 0);
+    root.deleteRecursively();
+}
+
 // 0.7.6: what a guitar folder on disk loads as (hidden): PARAGON_GUITAR_FOLDER=<folder> GuitarCoreTests "[load-folder]".
 // Prints each string's takes, the fewest and most different takes a stroke, and the noises, through Library::load
 // itself: a converted folder (the Metal GTX converter) is checked this way before it's sent.

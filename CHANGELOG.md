@@ -2,6 +2,15 @@
 
 Each version's notes appear on its GitHub Release page.
 
+## 0.4.4
+
+PR7-I 0.7.7:
+
+- **A guitar folder loads however its zips were unzipped.** Windows' "Extract All" puts each zip into a new folder
+  named after it, so a guitar sent in parts landed one folder too deep, and choosing the folder above loaded nothing.
+  PR7-A now looks up to three folders down for `Sustain`, `Mute`, `Release` and `FretNoise` and joins the pieces. If
+  the same take is in two places, the one nearest the top wins. Choosing the `Sustain` folder itself also works.
+
 ## 0.4.3
 
 PR7-I 0.7.3 to 0.7.6 (the engine is shared; PR7-A's body and look are unchanged):
