@@ -2,6 +2,16 @@
 
 Each version's notes appear on its GitHub Release page.
 
+## 0.7.7
+
+- **A guitar folder loads however its zips were unzipped.** Windows' "Extract All" puts each zip into a new folder
+  named after it, so a guitar sent in parts landed as `Metal GTX L\Metal GTX L part 1 of 8...\Metal GTX L\Sustain`,
+  and choosing `Metal GTX L` loaded nothing: PR7-I only looked for `Sustain`, `Mute`, `Release` and `FretNoise`
+  straight inside the chosen folder. Now it looks up to three folders down and joins the pieces, so choosing the folder
+  above them works. If the same take is in two places, the one nearest the top wins (an import writes straight into
+  the chosen folder, so it replaces an older copy further down). Choosing the `Sustain` folder itself by mistake also
+  works.
+
 ## 0.7.6
 
 - **A guitar folder can hold up to 8 different sustains a stroke.** Until now PR7-I loaded only 2 sustain takes a
