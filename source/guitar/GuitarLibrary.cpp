@@ -99,7 +99,7 @@ namespace guitar
 
     const Take* Library::exact (Articulation a, int s, int f, int l, Stroke stroke, int rr) const noexcept
     {
-        if (s < 0 || s >= numStrings || f < 0 || f > numFrets || l < 0 || l >= renders::spec (a).layers || rr < 0 || rr >= renders::spec (a).roundRobins)
+        if (s < 0 || s >= numStrings || f < 0 || f > numFrets || l < 0 || l >= renders::spec (a).layers || rr < 0 || rr >= renders::maxRoundRobins)
             return nullptr;
         return takes[(size_t) a][(size_t) s][(size_t) f][(size_t) l][stroke == Stroke::down ? 0u : 1u][(size_t) rr].get();
     }
@@ -158,7 +158,7 @@ namespace guitar
         // so a chug went 1 2 3 1 1 1 1 1: the machine gun the owner heard on repeated palm mutes. With every slot there
         // (sustain's two) this is exactly the old order.
         const auto& rrs = takes[(size_t) a][(size_t) s][(size_t) f][(size_t) l][(size_t) k];
-        const auto n = renders::spec ((Articulation) a).roundRobins;
+        const auto n = renders::maxRoundRobins;   // 0.7.6: every slot a folder can fill, not only the list's
         std::array<const Take*, renders::maxRoundRobins> there {};
         auto count = 0;
         for (int i = 0; i < n; ++i)

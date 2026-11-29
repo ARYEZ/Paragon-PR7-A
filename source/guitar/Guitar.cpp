@@ -286,7 +286,7 @@ namespace guitar
                 const auto own = found.take->loudness;
                 const auto borrow = [&] (int fret, int fromLayer)
                 {
-                    for (int rr = 0; rr < renders::spec (articulation).roundRobins && count < (int) candidates.size(); ++rr)
+                    for (int rr = 0; rr < renders::maxRoundRobins && count < (int) candidates.size(); ++rr)
                         if (const auto* t = library->exact (articulation, p.string, fret, fromLayer, stroke, rr);
                             t != nullptr && t != lastTake && t->loudness > 0.0f && own > 0.0f)
                             candidates[(size_t) count++] = { t, std::pow (2.0, (p.fret - fret) / 12.0), juce::jlimit (0.25f, 4.0f, own / t->loudness) };

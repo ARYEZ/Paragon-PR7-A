@@ -118,7 +118,7 @@ namespace guitar::renders
         id.layer = parts[2].substring (1).getIntValue();
         id.stroke = parts[3] == "d" ? Stroke::down : Stroke::up;
         if (id.string < 0 || id.string >= numStrings || id.fret < 0 || id.fret > numFrets || id.layer < 0
-            || id.layer >= spec (id.articulation).layers || id.roundRobin < 0 || id.roundRobin >= spec (id.articulation).roundRobins)
+            || id.layer >= spec (id.articulation).layers || id.roundRobin < 0 || id.roundRobin >= maxRoundRobins)   // 0.7.6: any of the 8 slots
             return std::nullopt;
         return id;
     }

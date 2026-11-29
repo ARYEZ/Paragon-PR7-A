@@ -1243,7 +1243,8 @@ TEST_CASE ("RENDER LISTS 0.3.0: sustain's exactly as the owner rendered them; pa
     REQUIRE (id);
     CHECK (id->articulation == Articulation::mute);
     CHECK (id->roundRobin == 7);
-    CHECK_FALSE (renders::parseTakeFile (juce::File ("/x/Sustain/s0_f00_l0_u_r7.wav")));   // sustain has two round-robins
+    CHECK (renders::parseTakeFile (juce::File ("/x/Sustain/s0_f00_l0_u_r7.wav")));   // 0.7.6: a folder may hold 8 of any articulation
+    CHECK_FALSE (renders::parseTakeFile (juce::File ("/x/Sustain/s0_f00_l0_u_r8.wav")));
     const auto midi = renders::toMidi (Articulation::mute, 0);
     juce::MidiMessageSequence seq (*midi.getTrack (0));
     seq.updateMatchedPairs();
@@ -1534,6 +1535,70 @@ TEST_CASE ("POLY WINDOW 0.4.0: everything a window late; notes within it one cho
     w.reset();
     CHECK (run ({ { Player::on (45), 0 }, { Player::off (45), 50 }, { Player::on (45), 100 } }, 240)
            == std::vector<E> { { 240, 45, true }, { 290, 45, false }, { 340, 45, true } });
+}
+
+TEST_CASE ("0.7.6: a folder with more sustain takes than the list renders plays them all in turn", "[guitar][engine]")
+{
+    // A converted folder (Metal GTX: 3 sustains a stroke a side, 6 with both sides) holds more than sustain's 2: up to 8
+    // a stroke load, and the engine steps through all of them. A render of the lists (2 a stroke) plays as before.
+    for (const auto takesThere : { 2, 3, 6, 8 })
+    {
+        INFO (takesThere);
+        auto library = std::make_shared<Library>();
+        std::vector<const Take*> downs;
+        for (int l = 0; l < renders::spec (Articulation::sustain).layers; ++l)
+            for (const auto stroke : { Stroke::down, Stroke::up })
+                for (int rr = 0; rr < takesThere; ++rr)
+                {
+                    auto take = std::make_shared<Take>();
+                    take->sampleRate = 8000.0;
+                    for (int i = 0; i < 2400; ++i)
+                        take->head.push_back (0.2f * (float) std::sin (juce::MathConstants<double>::twoPi * 55.0 * i / 8000.0 + 0.7 * rr + (stroke == Stroke::up ? 10 : 0)));
+                    take->frames = (juce::int64) take->head.size();
+                    take->loudness = 0.1f;
+                    take->pickSeconds = 0.0;
+                    take->fingerprint = Take::fingerprintOf (take->head, take->sampleRate, 0.0);
+                    library->add (Articulation::sustain, 0, 0, l, stroke, rr, take);
+                    if (l == 1 && stroke == Stroke::down)
+                        downs.push_back (take.get());
+                }
+        CHECK (library->roundRobinsOf (Articulation::sustain, 0, 0, 1, Stroke::down) == takesThere);
+        Guitar g;
+        g.prepare (sampleRate);
+        Settings s;
+        s.library = library.get();
+        s.keyMap = KeyMap::factory;
+        s.pick = PickMode::down;
+        std::vector<float> l (blockSize), r (blockSize);
+        for (int i = 0; i < 3 * takesThere; ++i)
+        {
+            juce::MidiBuffer midi;
+            midi.addEvent (juce::MidiMessage::noteOn (1, 33, (juce::uint8) 85), 0);   // the middle dynamic, low A open
+            g.process (l.data(), r.data(), blockSize, midi, 0, s);
+            INFO (i);
+            CHECK (g.lastTake() == downs[(size_t) (i % takesThere)]);
+            CHECK (g.getNowPlaying().roundRobins == takesThere);
+        }
+    }
+    // And from disk: Library::load keeps a sustain's r2..r7 (until 0.7.5 they were refused as not on the list).
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("pr7i-076-load");
+    folder.deleteRecursively();
+    folder.getChildFile ("Sustain").createDirectory();
+    juce::WavAudioFormat wav;
+    for (int rr = 0; rr < 6; ++rr)
+    {
+        juce::AudioBuffer<float> b (1, 4000);
+        for (int i = 0; i < 4000; ++i)
+            b.setSample (0, i, 0.3f * (float) std::sin (0.04 * i + rr));
+        auto file = folder.getChildFile ("Sustain/s0_f00_l1_d_r" + juce::String (rr) + ".wav");
+        std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (file), 44100.0, 1, 24, {}, 0));
+        REQUIRE (w != nullptr);
+        w->writeFromAudioSampleBuffer (b, 0, 4000);
+    }
+    const auto loaded = Library::load (folder);
+    CHECK (loaded->roundRobinsOf (Articulation::sustain, 0, 0, 1, Stroke::down) == 6);
+    CHECK (loaded->count (Articulation::sustain, 0) == 6);
+    folder.deleteRecursively();
 }
 
 TEST_CASE ("0.4.2: a note whose copies were left out plays the takes it has evenly in turn (not its first over and over)", "[guitar][engine]")
@@ -1934,4 +1999,34 @@ TEST_CASE ("0.7.5: a note let go within 1.17 s rings on ~0.15 s, then damps; a l
     const auto [cutEarly, cutLate] = after (0.3, true);
     CHECK (cutEarly < 0.02);              // the next note on its string faded it at once
     (void) cutLate;
+}
+
+// 0.7.6: what a guitar folder on disk loads as (hidden): PARAGON_GUITAR_FOLDER=<folder> GuitarCoreTests "[load-folder]".
+// Prints each string's takes, the fewest and most different takes a stroke, and the noises, through Library::load
+// itself: a converted folder (the Metal GTX converter) is checked this way before it's sent.
+TEST_CASE ("0.7.6: load a guitar folder and say what's in it", "[.][load-folder]")
+{
+    const auto path = juce::SystemStats::getEnvironmentVariable ("PARAGON_GUITAR_FOLDER", {});
+    if (path.isEmpty())
+        SKIP ("PARAGON_GUITAR_FOLDER not set");
+    const auto library = Library::load (juce::File (path));
+    for (const auto a : { Articulation::sustain, Articulation::mute })
+        for (int s = 0; s < numStrings; ++s)
+        {
+            auto fewest = 99, most = 0, positions = 0;
+            for (int f = 0; f <= numFrets; ++f)
+                for (int l = 0; l < renders::spec (a).layers; ++l)
+                    for (const auto k : { Stroke::down, Stroke::up })
+                        if (const auto n = library->roundRobinsOf (a, s, f, l, k); n > 0)
+                        {
+                            fewest = juce::jmin (fewest, n);
+                            most = juce::jmax (most, n);
+                            ++positions;
+                        }
+            std::cout << (a == Articulation::sustain ? "sustain" : "mute   ") << " string " << s << ": " << library->count (a, s)
+                      << " takes, " << positions << " fret/dynamic/strokes, " << (positions > 0 ? fewest : 0) << "-" << most
+                      << " a stroke\n";
+        }
+    std::cout << "noises: " << library->noiseTotal() << "\n";
+    CHECK (library->total() > 0);
 }

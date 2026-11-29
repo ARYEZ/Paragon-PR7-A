@@ -2,6 +2,18 @@
 
 Each version's notes appear on its GitHub Release page.
 
+## 0.7.6
+
+- **A guitar folder can hold up to 8 different sustains a stroke.** Until now PR7-I loaded only 2 sustain takes a
+  stroke (all the reference gives, so all its render lists ask for), and left out any more a folder had. A folder
+  converted from another sample library can have more: the free library you loaded has 3 a side, so a chord repeated
+  or a note re-picked now cycles through 3 (or 6) recordings instead of 2. Your rendered folders play exactly as before
+  (they only hold 2), and the render lists haven't changed: nothing to re-render.
+- **Two new converted folders, a left and a right guitar.** That library's stereo files are two different
+  performances (measured: lined up and subtracted, left and right leave -5 to -14 dB, as two separate takes do; a copy
+  would leave under -40 dB). So each side is a guitar of its own: load one in PR7-I and the other in PR7-A for a real
+  double track, each with 3 takes a stroke, its own release noises and fret noises.
+
 ## 0.7.5
 
 From the second A/B suite comparison (with your re-rendered sustain v2 takes and every noise imported):

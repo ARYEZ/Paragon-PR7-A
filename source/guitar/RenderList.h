@@ -36,6 +36,9 @@ namespace guitar::renders
     //     table) at 13 / 38 / 64 / 89 / 115; 8 round-robins of each stroke (Jupiter has 6 up strokes and 10 down strokes;
     //     the import leaves copies out); a palm mute is gone within a second, so each held 1 s in a 1.6 s slot.
     inline constexpr int maxLayers = 6, maxRoundRobins = 8;
+    // 0.7.6: a guitar folder may hold up to maxRoundRobins takes of a stroke for EVERY articulation, more than its list
+    // renders (sustain's 2): a folder made from another library's recordings (the Metal GTX converter: 3 or 6 sustains a
+    // stroke) keeps them all; renders of the lists only ever fill the first spec (a).roundRobins, so they play as before.
     struct Spec
     {
         int layers = 1;
