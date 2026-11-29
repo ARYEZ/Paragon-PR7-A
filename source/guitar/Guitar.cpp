@@ -48,6 +48,7 @@ namespace guitar
         for (auto& n : noiseVoices)
             n = {};
         onString.fill (-1);
+        lastOnString.fill (nullptr);   // (0.7.3: a new library: its takes are new)
         for (int s = 0; s < numStrings; ++s)
         {
             soundingFret[(size_t) s] = -1;
@@ -109,6 +110,7 @@ namespace guitar
         if (v.held && v.string >= 0 && onString[(size_t) v.string] == (int) (&v - voices.data()))
             onString[(size_t) v.string] = -1;
         v.held = false;
+        v.ringLeft = 0;
         const auto step = (float) (1.0 / juce::jmax (1.0, seconds * rate));
         v.fadeStep = juce::jmax (v.fadeStep, step);
     }
@@ -167,7 +169,12 @@ namespace guitar
             releaseNoises (note, s);
             for (auto& v : voices)
                 if (v.active && v.held && v.sourceNote == note)
+                {
+                    const auto held = (double) (eventTime - v.started) / rate;
                     stopVoice (v, s.releaseSeconds);
+                    if (held <= letRingUpToSeconds)
+                        v.ringLeft = (int) (letRingSeconds * rate);   // 0.7.5: a short note rings on a moment, as the reference's
+                }
         }
         else if (m.isAllNotesOff() || m.isAllSoundOff())
         {
@@ -252,6 +259,9 @@ namespace guitar
             last = p;
             if (const auto old = onString[(size_t) p.string]; old >= 0)
                 stopVoice (voices[(size_t) old], stopSeconds);
+            for (auto& rung : voices)   // 0.7.5: a let-go note still ringing on this string starts its fade now
+                if (rung.active && ! rung.held && rung.string == p.string)
+                    rung.ringLeft = 0;
             auto articulation = chord.articulations[i];
             auto velocity = chord.velocities[i];
             auto layer = renders::layerFor (articulation, velocity);
@@ -276,7 +286,7 @@ namespace guitar
                 const auto own = found.take->loudness;
                 const auto borrow = [&] (int fret, int fromLayer)
                 {
-                    for (int rr = 0; rr < renders::spec (articulation).roundRobins && count < (int) candidates.size(); ++rr)
+                    for (int rr = 0; rr < renders::maxRoundRobins && count < (int) candidates.size(); ++rr)
                         if (const auto* t = library->exact (articulation, p.string, fret, fromLayer, stroke, rr);
                             t != nullptr && t != lastTake && t->loudness > 0.0f && own > 0.0f)
                             candidates[(size_t) count++] = { t, std::pow (2.0, (p.fret - fret) / 12.0), juce::jlimit (0.25f, 4.0f, own / t->loudness) };
@@ -292,8 +302,23 @@ namespace guitar
                     borrowedGain = chosen.gain;
                 }
             }
+            // 0.7.3: never the very same recording twice running on a string (the A/B suite caught a palm-muted low A
+            // playing one take twice in a row; the reference never does): the next round-robin instead.
+            if (found.take != nullptr && found.exact && library != nullptr)
+                if (const auto* prev = lastOnString[(size_t) p.string];
+                    prev != nullptr && (prev == found.take || (prev->fingerprint != 0 && prev->fingerprint == found.take->fingerprint)))
+                    for (int k = 1; k < renders::maxRoundRobins * 2; ++k)
+                    {
+                        const auto next = library->find (articulation, p.string, p.fret, layer, stroke, roundRobinFor (articulation) + k);
+                        if (next.take != nullptr && next.exact && next.take != prev && next.take->fingerprint != prev->fingerprint)
+                        {
+                            found = next;
+                            break;
+                        }
+                    }
             if (found.take == nullptr)
                 continue;
+            lastOnString[(size_t) p.string] = found.take;
             lastTake = found.take;
             lastTakePlayed = found.take;
             auto& v = freeVoice();
@@ -309,7 +334,9 @@ namespace guitar
             v.started = eventTime;
             v.take = found.take;
             v.step = found.take->sampleRate / rate * found.pitchRatio;
-            v.position = takeStartSeconds * found.take->sampleRate;
+            // 0.7.3: from just before the pick, so it lands pickLandSeconds after the note-on whatever the take's cut.
+            v.position = (found.take->pickSeconds >= 0.0 ? juce::jmax (0.0, found.take->pickSeconds - pickLandSeconds) : takeStartSeconds)
+                       * found.take->sampleRate;
             v.fadeIn = 0.0f;
             v.fadeInStep = (float) (1.0 / juce::jmax (1.0, 0.001 * rate));
             const auto ratio = (double) velocity / (double) renders::spec (articulation).velocities[(size_t) layer];
@@ -381,7 +408,9 @@ namespace guitar
             left[i] += out;
             right[i] += out;
             v.position += v.step;
-            if (v.fadeStep > 0.0f && (v.fade -= v.fadeStep) <= 0.0f)
+            if (v.ringLeft > 0)
+                --v.ringLeft;
+            else if (v.fadeStep > 0.0f && (v.fade -= v.fadeStep) <= 0.0f)
             {
                 v.active = false;
                 break;
@@ -528,7 +557,9 @@ namespace guitar
         const auto gainFor = [&] (const Voice& v)
         {
             const auto held = (double) (eventTime - v.started) / rate;
-            const auto byLength = (float) juce::jlimit (0.0, 1.0, 2.0 - held);   // full to 1 s, none from 2 s
+            // 0.7.3: full to 0.5 s held, none from 1.25 s (the A/B suite: the reference's release noise ~19 dB under the
+            // note when held up to 0.5 s, ~4-23 dB weaker at 1 s, none at 1.5 s; 0.6.0 had full to 1 s, none from 2 s)
+            const auto byLength = (float) juce::jlimit (0.0, 1.0, (1.25 - held) / 0.75);
             return s.releaseNoise * byLength * (float) std::pow (juce::jmax (1, v.inputVelocity) / 85.0, 0.36);
         };
         auto played = false, powerDone = false;
@@ -555,18 +586,22 @@ namespace guitar
                 played = true;
             }
         }
-        if (! played)
-            return;
-        ++releaseTurn;
-        // Now and then an unpitched noise with it (never two releases running).
-        const auto scrape = ! lastHadScrape && s.scrapes > 0.0f && noiseRandom.nextFloat() < s.scrapes;
-        lastHadScrape = false;
-        if (scrape)
+        if (played)
+            ++releaseTurn;
+        // 0.7.4: the UNPITCHED release (a scrape) on every note let go between unpitchedFromSeconds and unpitchedToSeconds
+        // after it started (the owner's screenshot of the reference's Unpitched Release at factory settings: "plays if note
+        // ends after 51 to 1173 ms"), its recordings in turn, whether or not a pitched release played. SCRAPES is the
+        // chance of it (100% by default: the reference's way; 0.6.0 guessed "now and then", 12%, never two running).
+        auto heldFor = -1.0;
+        for (const auto& v : voices)
+            if (lettingGo (v))
+                heldFor = juce::jmax (heldFor, (double) (eventTime - v.started) / rate);
+        if (heldFor >= unpitchedFromSeconds && heldFor <= unpitchedToSeconds && s.scrapes > 0.0f
+            && (s.scrapes >= 1.0f || noiseRandom.nextFloat() < s.scrapes))
             if (const auto* take = library->unpitched (unpitchedTurn))
             {
                 ++unpitchedTurn;
                 playNoise (take, s.releaseNoise, 1.0);
-                lastHadScrape = true;
             }
     }
 }

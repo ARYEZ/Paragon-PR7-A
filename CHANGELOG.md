@@ -2,6 +2,24 @@
 
 Each version's notes appear on its GitHub Release page.
 
+## 0.4.3
+
+PR7-I 0.7.3 to 0.7.6 (the engine is shared; PR7-A's body and look are unchanged):
+
+- **Picks land when the reference's do** (5.4 ms after the note-on, whatever how each take was cut): palm mutes and
+  power chords had landed up to 17 ms late. **Never the same recording twice running on a string.** **RELEASE 40 ms**
+  by default (was 80, the reference's damping), and the release noises follow how long a note was held.
+- **The sustain v2 lists:** each note's 2 downs, then its 2 ups, so the render keeps both takes of every stroke (the
+  first lists alternated strokes and left one). Render them through Rogue and import them as before.
+- **Unpitched release noises on every note let go 51 ms to 1.17 s after it started**, as the reference's settings
+  say; the unpitched list's render now imports (it had been refused). SCRAPES is 100% by default.
+- **Short notes ring on about 0.15 s after the note-off, then stop**; longer notes damp at once (as the reference).
+- **Up to 8 different sustains a stroke load from a guitar folder** (only 2 before), for folders converted from
+  another sample library: the right-hand guitar sent for PR7-A has 3 a stroke. Your rendered folders play as before.
+
+Older projects and presets keep their own RELEASE and SCRAPES; only ones still at the old defaults (80 ms, 12%) move
+to the new ones.
+
 ## 0.4.2
 
 **A new body, and the guitar a little smaller so more of it shows.**

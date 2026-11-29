@@ -61,7 +61,7 @@ namespace
     // turn (the rest copies); `everyNth`: only every nth hit has a noise (the unpitched list's now and then), each a
     // different burst of noise, `recordings` of them in turn; `notesHeard`: the notes too (a render made the wrong way).
     std::vector<float> fakeNoiseRender (noises::List list, int string, double rate, double late, int recordings, int everyNth = 1,
-                                        bool notesHeard = false)
+                                        bool notesHeard = false, bool unpitchedAtPitch = false)
     {
         using namespace noises;
         std::vector<float> audio ((size_t) (lengthSeconds (list, string) * rate), 0.0f);
@@ -79,7 +79,8 @@ namespace
                 continue;
             const auto start = (list == List::fretNoise ? h.noteSeconds : h.offSeconds) + late;
             juce::Random random (100 + which);
-            const auto hz = list == List::fretNoise || list == List::unpitched ? 0.0 : guitar::frequencyOf (h.note) * (1.0 + 0.002 * which);
+            const auto hz = list == List::fretNoise || (list == List::unpitched && ! unpitchedAtPitch) ? 0.0
+                                                                                                       : guitar::frequencyOf (h.note) * (1.0 + 0.002 * which);
             for (int i = 0; i < (int) (0.3 * rate); ++i)
             {
                 const auto envelope = std::exp (-(double) i / (0.05 * rate));
@@ -210,17 +211,20 @@ TEST_CASE ("FRETTING: open strings low on the neck, the hand's reach, busy strin
     CHECK (followHand (1, 7, FretMode::polyphonic) == 3);
 }
 
-TEST_CASE ("THE RENDER LIST: every fret, three dynamics, two round-robins of down and up; keyswitches first; one file per string", "[guitar][renders]")
+TEST_CASE ("THE RENDER LIST: every fret, three dynamics, each stroke's two round-robins in a row (0.7.3: v2); keyswitches first; one file per string", "[guitar][renders]")
 {
     const auto list = renders::takes (Articulation::sustain, 0);
     REQUIRE (list.size() == 25 * 3 * 2 * 2);
     REQUIRE ((int) list.size() == Library::takesPerString (Articulation::sustain));
     CHECK_THAT (list.front().noteSeconds, WithinAbs (2.25, 1e-9));
     CHECK_THAT (list[1].noteSeconds - list[0].noteSeconds, WithinAbs (renders::spec (Articulation::sustain).slotSeconds, 1e-9));
-    CHECK (list[0].stroke == Stroke::down);
-    CHECK (list[1].stroke == Stroke::up);
-    CHECK (list[2].stroke == Stroke::down);   // down, up, down, up: the two round-robins of each stroke
-    CHECK (list[2].roundRobin == 1);
+    CHECK (list[0].stroke == Stroke::down);   // 0.7.3, the v2 sustain lists: down 1, down 2, up 1, up 2
+    CHECK (list[1].stroke == Stroke::down);
+    CHECK (list[1].roundRobin == 1);
+    CHECK (list[2].stroke == Stroke::up);
+    CHECK (list[2].roundRobin == 0);
+    CHECK (list[3].stroke == Stroke::up);
+    CHECK (list[3].roundRobin == 1);
     CHECK (list[3].layer == 0);
     CHECK (list[4].layer == 1);
     CHECK (list.back().fret == 24);
@@ -228,8 +232,8 @@ TEST_CASE ("THE RENDER LIST: every fret, three dynamics, two round-robins of dow
     for (const auto& t : list)
         CHECK (t.velocity() <= 119);   // sustain's velocities (above: the reference's rake and pinch harmonic)
     CHECK_THAT (renders::lengthSeconds (Articulation::sustain, 0), WithinAbs (2.0 + 300 * 5.5, 1e-9));
-    CHECK (renders::fileName (Articulation::sustain, 0) == "PR7-A Sustain - String 7 (low A)");
-    CHECK (renders::fileName (Articulation::sustain, 3) == "PR7-A Sustain - String 4 (D)");
+    CHECK (renders::fileName (Articulation::sustain, 0) == "PR7-A Sustain v2 - String 7 (low A)");
+    CHECK (renders::fileName (Articulation::sustain, 3) == "PR7-A Sustain v2 - String 4 (D)");
 
     // The MIDI: the string forced (C-2 + string), legato off, then per take the articulation and stroke keys, the note.
     const auto midi = renders::toMidi (Articulation::sustain, 4);
@@ -379,15 +383,15 @@ TEST_CASE ("THE ENGINE: notes on their strings at their pitch; one note per stri
     CHECK (levelAt (p.left, 110.0, from, 9600) > 0.2);
     CHECK (p.guitar.getSounding (0).fret == 5);
 
-    // NOTE-OFF: the string damped over RELEASE (80 ms), the others left ringing.
+    // NOTE-OFF: the string damped over RELEASE (0.7.5: after ringing on 0.15 s, this short note), the others left ringing.
     p.left.clear();
-    p.play (0.3, { { Player::off (38), 0 } });
+    p.play (0.45, { { Player::off (38), 0 } });
     CHECK (rms (p.left, 6000, 14000) > 0.1);                     // the A string still
-    CHECK (levelAt (p.left, guitar::frequencyOf (38), 6000, 8000) < 0.005);
+    CHECK (levelAt (p.left, guitar::frequencyOf (38), 12000, 8000) < 0.005);
     CHECK (p.guitar.getSounding (0).fret == -1);
     p.left.clear();
-    p.play (0.2, { { Player::off (45), 0 } });
-    CHECK (rms (p.left, 6000, 9600) < 1.0e-4);
+    p.play (0.35, { { Player::off (45), 0 } });
+    CHECK (rms (p.left, 12000, 16000) < 1.0e-4);
     CHECK (p.guitar.getActiveVoices() == 0);
 }
 
@@ -671,16 +675,21 @@ TEST_CASE ("THE NOISE IMPORT 0.6.0: releases cut at their note-offs, copies left
     // Unpitched: a noise on every 8th hit, 6 different ones in turn: the 6 kept, in the order they came.
     {
         const auto folder = tempGuitar ("NoiseUnpitched");
-        const auto audio = fakeNoiseRender (List::unpitched, 0, rate, 0.0, 6, 8);
+        // 0.7.4: a scrape on every hit (the reference plays one on every note let go 51-1173 ms after it started), 6
+        // different ones in turn: the 6 kept.
+        const auto audio = fakeNoiseRender (List::unpitched, 0, rate, 0.0, 6, 1);
         const auto report = importAudio (audio.data(), (int) audio.size(), rate, List::unpitched, 0, folder);
         INFO (report.error);
         REQUIRE (report.ok());
         CHECK (report.written == 6);
-        CHECK (report.silent == 336 - 42);
+        CHECK (report.silent == 0);
         CHECK (Library::load (folder)->noiseCount (List::unpitched) == 6);
-        // ...but a noise on every hit means the pitched releases weren't turned down: refused.
-        const auto wrong = fakeNoiseRender (List::unpitched, 0, rate, 0.0, 6, 1);
+        // ...but noises at their notes' pitches mean the pitched releases weren't turned down: refused.
+        const auto wrong = fakeNoiseRender (List::unpitched, 0, rate, 0.0, 6, 1, false, true);
         CHECK (importAudio (wrong.data(), (int) wrong.size(), rate, List::unpitched, 0, tempGuitar ("NoiseUnpitchedWrong")).error.contains ("Pitched Release"));
+        // ...and mostly silence: Unpitched Release's Volume down.
+        const auto none = fakeNoiseRender (List::unpitched, 0, rate, 0.0, 6, 8);
+        CHECK (importAudio (none.data(), (int) none.size(), rate, List::unpitched, 0, tempGuitar ("NoiseUnpitchedNone")).error.contains ("no noise"));
     }
 
     // Fret noise: 13 recordings in turn over 32 hits: the 13 kept, numbered in turn (the first one played first).
@@ -765,7 +774,7 @@ TEST_CASE ("THE NOISES 0.6.0: a release at each note-off, by how long the note w
         CHECK (n.guitar.lastNoise().count == 0);
     }
 
-    SECTION ("Held a second: full; 1.5 s: half; 2 s or more: none (the reference played none after 2 s)")
+    SECTION ("Held 0.5 s: full; 1 s: a third; 1.25 s or more: none (0.7.3, the A/B suite)")
     {
         const auto gainAfter = [&] (double held)
         {
@@ -774,9 +783,11 @@ TEST_CASE ("THE NOISES 0.6.0: a release at each note-off, by how long the note w
             p.play (held + 0.2, { { Player::on (33, 85), 0 }, { Player::off (33), (int) (held * sampleRate) } });
             return p.guitar.lastNoise().count == 0 ? 0.0f : p.guitar.lastNoise().gain;
         };
+        // 0.7.3: full to 0.5 s, a third at 1 s, none from 1.25 s (the A/B suite against the reference)
         CHECK_THAT (gainAfter (0.1), Catch::Matchers::WithinAbs (1.0, 1e-3));
-        CHECK_THAT (gainAfter (1.0), Catch::Matchers::WithinAbs (1.0, 1e-3));
-        CHECK_THAT (gainAfter (1.5), Catch::Matchers::WithinAbs (0.5, 0.01));
+        CHECK_THAT (gainAfter (0.5), Catch::Matchers::WithinAbs (1.0, 0.01));
+        CHECK_THAT (gainAfter (1.0), Catch::Matchers::WithinAbs (1.0 / 3.0, 0.01));
+        CHECK (gainAfter (1.5) == 0.0f);
         CHECK (gainAfter (2.5) == 0.0f);
     }
 
@@ -835,21 +846,37 @@ TEST_CASE ("THE NOISES 0.6.0: a release at each note-off, by how long the note w
         CHECK (z.guitar.lastNoise().count == 0);
     }
 
-    SECTION ("SCRAPES: an unpitched noise with a release now and then, the next in turn, never two releases running")
+    SECTION ("0.7.4, SCRAPES: an unpitched noise on every note let go 51-1173 ms after it started, the next in turn")
     {
         const auto u1 = noiseTake (700.0), u2 = noiseTake (900.0);
+        const auto scrapeAfter = [&] (double held, bool withRelease = true)
+        {
+            Player p;
+            if (withRelease)
+                p.library->addNoise (List::pitchedRelease, 0, 0, release);
+            p.library->addNoise (List::unpitched, 0, 0, u1);
+            p.library->addNoise (List::unpitched, 0, 0, u2);
+            p.play (held + 0.1, { { Player::on (33), 0 }, { Player::off (33), (int) (held * sampleRate) } });
+            return p.guitar.lastNoise().take;
+        };
+        CHECK (scrapeAfter (0.2) == u1.get());          // (played after the pitched release)
+        CHECK (scrapeAfter (1.1) == u1.get());
+        CHECK (scrapeAfter (1.3) != u1.get());          // past the window: none
+        CHECK (scrapeAfter (0.03) != u1.get());         // too short: none
+        CHECK (scrapeAfter (0.2, false) == u1.get());   // with or without a pitched release
+        // in turn, every note (SCRAPES 100%, the default)
         Player p;
-        p.library->addNoise (List::pitchedRelease, 0, 0, release);
+        CHECK (p.settings.scrapes == 1.0f);
         p.library->addNoise (List::unpitched, 0, 0, u1);
         p.library->addNoise (List::unpitched, 0, 0, u2);
-        p.settings.scrapes = 1.0f;   // every time it may
         std::vector<const Take*> last;
         for (int i = 0; i < 4; ++i)
         {
             p.play (0.3, { { Player::on (33), 0 }, { Player::off (33), (int) (0.2 * sampleRate) } });
             last.push_back (p.guitar.lastNoise().take);
         }
-        CHECK (last == std::vector<const Take*> { u1.get(), release.get(), u2.get(), release.get() });
+        CHECK (last == std::vector<const Take*> { u1.get(), u2.get(), u1.get(), u2.get() });
+        // SCRAPES 0: none
         Player none;
         none.library->addNoise (List::pitchedRelease, 0, 0, release);
         none.library->addNoise (List::unpitched, 0, 0, u1);
@@ -1216,7 +1243,8 @@ TEST_CASE ("RENDER LISTS 0.3.0: sustain's exactly as the owner rendered them; pa
     REQUIRE (id);
     CHECK (id->articulation == Articulation::mute);
     CHECK (id->roundRobin == 7);
-    CHECK_FALSE (renders::parseTakeFile (juce::File ("/x/Sustain/s0_f00_l0_u_r7.wav")));   // sustain has two round-robins
+    CHECK (renders::parseTakeFile (juce::File ("/x/Sustain/s0_f00_l0_u_r7.wav")));   // 0.7.6: a folder may hold 8 of any articulation
+    CHECK_FALSE (renders::parseTakeFile (juce::File ("/x/Sustain/s0_f00_l0_u_r8.wav")));
     const auto midi = renders::toMidi (Articulation::mute, 0);
     juce::MidiMessageSequence seq (*midi.getTrack (0));
     seq.updateMatchedPairs();
@@ -1509,6 +1537,70 @@ TEST_CASE ("POLY WINDOW 0.4.0: everything a window late; notes within it one cho
            == std::vector<E> { { 240, 45, true }, { 290, 45, false }, { 340, 45, true } });
 }
 
+TEST_CASE ("0.7.6: a folder with more sustain takes than the list renders plays them all in turn", "[guitar][engine]")
+{
+    // A converted folder (Metal GTX: 3 sustains a stroke a side, 6 with both sides) holds more than sustain's 2: up to 8
+    // a stroke load, and the engine steps through all of them. A render of the lists (2 a stroke) plays as before.
+    for (const auto takesThere : { 2, 3, 6, 8 })
+    {
+        INFO (takesThere);
+        auto library = std::make_shared<Library>();
+        std::vector<const Take*> downs;
+        for (int l = 0; l < renders::spec (Articulation::sustain).layers; ++l)
+            for (const auto stroke : { Stroke::down, Stroke::up })
+                for (int rr = 0; rr < takesThere; ++rr)
+                {
+                    auto take = std::make_shared<Take>();
+                    take->sampleRate = 8000.0;
+                    for (int i = 0; i < 2400; ++i)
+                        take->head.push_back (0.2f * (float) std::sin (juce::MathConstants<double>::twoPi * 55.0 * i / 8000.0 + 0.7 * rr + (stroke == Stroke::up ? 10 : 0)));
+                    take->frames = (juce::int64) take->head.size();
+                    take->loudness = 0.1f;
+                    take->pickSeconds = 0.0;
+                    take->fingerprint = Take::fingerprintOf (take->head, take->sampleRate, 0.0);
+                    library->add (Articulation::sustain, 0, 0, l, stroke, rr, take);
+                    if (l == 1 && stroke == Stroke::down)
+                        downs.push_back (take.get());
+                }
+        CHECK (library->roundRobinsOf (Articulation::sustain, 0, 0, 1, Stroke::down) == takesThere);
+        Guitar g;
+        g.prepare (sampleRate);
+        Settings s;
+        s.library = library.get();
+        s.keyMap = KeyMap::factory;
+        s.pick = PickMode::down;
+        std::vector<float> l (blockSize), r (blockSize);
+        for (int i = 0; i < 3 * takesThere; ++i)
+        {
+            juce::MidiBuffer midi;
+            midi.addEvent (juce::MidiMessage::noteOn (1, 33, (juce::uint8) 85), 0);   // the middle dynamic, low A open
+            g.process (l.data(), r.data(), blockSize, midi, 0, s);
+            INFO (i);
+            CHECK (g.lastTake() == downs[(size_t) (i % takesThere)]);
+            CHECK (g.getNowPlaying().roundRobins == takesThere);
+        }
+    }
+    // And from disk: Library::load keeps a sustain's r2..r7 (until 0.7.5 they were refused as not on the list).
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("pr7i-076-load");
+    folder.deleteRecursively();
+    folder.getChildFile ("Sustain").createDirectory();
+    juce::WavAudioFormat wav;
+    for (int rr = 0; rr < 6; ++rr)
+    {
+        juce::AudioBuffer<float> b (1, 4000);
+        for (int i = 0; i < 4000; ++i)
+            b.setSample (0, i, 0.3f * (float) std::sin (0.04 * i + rr));
+        auto file = folder.getChildFile ("Sustain/s0_f00_l1_d_r" + juce::String (rr) + ".wav");
+        std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (new juce::FileOutputStream (file), 44100.0, 1, 24, {}, 0));
+        REQUIRE (w != nullptr);
+        w->writeFromAudioSampleBuffer (b, 0, 4000);
+    }
+    const auto loaded = Library::load (folder);
+    CHECK (loaded->roundRobinsOf (Articulation::sustain, 0, 0, 1, Stroke::down) == 6);
+    CHECK (loaded->count (Articulation::sustain, 0) == 6);
+    folder.deleteRecursively();
+}
+
 TEST_CASE ("0.4.2: a note whose copies were left out plays the takes it has evenly in turn (not its first over and over)", "[guitar][engine]")
 {
     // A palm-muted low A with three different down takes (and two up) kept, as an import with copies left out leaves it.
@@ -1521,9 +1613,11 @@ TEST_CASE ("0.4.2: a note whose copies were left out plays the takes it has even
                 auto take = std::make_shared<Take>();
                 take->sampleRate = 8000.0;
                 for (int i = 0; i < 2400; ++i)
-                    take->head.push_back (0.2f * (float) std::sin (juce::MathConstants<double>::twoPi * 55.0 * i / 8000.0 + rr));
+                    take->head.push_back (0.2f * (float) std::sin (juce::MathConstants<double>::twoPi * 55.0 * i / 8000.0 + rr + (stroke == Stroke::up ? 10 : 0)));   // (0.7.3: ups other recordings than downs)
                 take->frames = (juce::int64) take->head.size();
                 take->loudness = 0.1f;   // (so the library keeps this very take, not a measured copy)
+                take->pickSeconds = 0.0;
+                take->fingerprint = Take::fingerprintOf (take->head, take->sampleRate, 0.0);
                 library->add (Articulation::mute, 0, 0, l, stroke, rr, take);
                 if (l == 1)
                     (stroke == Stroke::down ? downs : ups).push_back (take.get());
@@ -1713,46 +1807,94 @@ TEST_CASE ("Compare two renders of a riff", "[.][ab-compare]")
     SUCCEED();
 }
 
-TEST_CASE ("0.4.3: a note's pick lands 15 ms after its note-on (takes keep 30 ms before the pick; playback starts 15 ms in)", "[guitar][engine]")
+TEST_CASE ("0.7.3: every take's pick lands 5.4 ms after its note-on, wherever the take's cut put it", "[guitar][engine]")
 {
-    // A take as an import cuts it: quiet lead-in, the pick (a sharp step) exactly prerollSeconds in.
-    auto library = std::make_shared<Library>();
+    // Takes cut as imports cut them, but each with its pick a different distance in (10 to 40 ms: the A/B suite found
+    // palm mutes landing 17 ms late and sustain 4.6 ms, the reference a steady 5.4 ms).
     const auto rate = 48000.0;
-    for (int f = 0; f <= numFrets; ++f)
-        for (int l = 0; l < renders::spec (Articulation::sustain).layers; ++l)
-            for (const auto stroke : { Stroke::down, Stroke::up })
-                for (int rr = 0; rr < renders::spec (Articulation::sustain).roundRobins; ++rr)
-                {
-                    auto take = std::make_shared<Take>();
-                    take->sampleRate = rate;
-                    const auto pick = (int) (renders::prerollSeconds * rate);
-                    for (int i = 0; i < (int) (0.5 * rate); ++i)
-                        take->head.push_back (i < pick ? 0.001f * (float) std::sin (i * 0.3) : 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * 110.0 * (i - pick) / rate));
-                    take->frames = (juce::int64) take->head.size();
-                    take->loudness = 0.3f;
-                    library->add (Articulation::sustain, 2, f, l, stroke, rr, take);
-                }
+    for (const auto pickMs : { 10.0, 15.0, 30.0, 40.0 })
+    {
+        auto library = std::make_shared<Library>();
+        for (int f = 0; f <= numFrets; ++f)
+            for (int l = 0; l < renders::spec (Articulation::sustain).layers; ++l)
+                for (const auto stroke : { Stroke::down, Stroke::up })
+                    for (int rr = 0; rr < renders::spec (Articulation::sustain).roundRobins; ++rr)
+                    {
+                        auto take = std::make_shared<Take>();
+                        take->sampleRate = rate;
+                        const auto pick = (int) (pickMs * 0.001 * rate);
+                        for (int i = 0; i < (int) (0.5 * rate); ++i)
+                            take->head.push_back (i < pick ? 0.001f * (float) std::sin (i * 0.3) : 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * 110.0 * (i - pick) / rate));
+                        take->frames = (juce::int64) take->head.size();
+                        library->add (Articulation::sustain, 2, f, l, stroke, rr, take);
+                    }
+        Guitar g;
+        g.prepare (rate);
+        Settings s;
+        s.library = library.get();
+        s.keyMap = KeyMap::factory;
+        std::vector<float> l (4800, 0.0f), r (4800, 0.0f);
+        juce::MidiBuffer midi;
+        const auto noteAt = 1000;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 45, (juce::uint8) 100), noteAt);
+        g.process (l.data(), r.data(), (int) l.size(), midi, 0, s);
+        auto pickAt = -1;
+        for (int i = 0; i < (int) l.size() && pickAt < 0; ++i)
+            if (std::abs (l[(size_t) i]) > 0.05f)
+                pickAt = i;
+        INFO ("pick " << pickMs << " ms into the take: heard at " << pickAt << ", the note-on at " << noteAt);
+        // (the sine's first sample over 0.05 comes a few samples after the step)
+        CHECK (pickAt - noteAt >= (int) (pickLandSeconds * rate));
+        CHECK (pickAt - noteAt <= (int) (pickLandSeconds * rate) + 8);
+        // nothing loud before the note begins (the pick, as the suite measures it, is its first sample at a tenth of its
+        // peak: here 7 samples into the 110 Hz sine): the lead-in faded in, no click
+        for (int i = noteAt; i < noteAt + (int) (pickLandSeconds * rate) - 8; ++i)
+            CHECK (std::abs (l[(size_t) i]) < 0.01f);
+    }
+}
+
+TEST_CASE ("0.7.3: never the very same recording twice running on a string", "[guitar][engine]")
+{
+    // A palm-muted note whose down and up takes include the same recording (an exact copy across strokes, which the
+    // import's copy check, per stroke, keeps): alternate picking must still never play it twice in a row.
+    auto library = std::make_shared<Library>();
+    const auto rate = 8000.0;
+    const auto make = [rate] (int which)
+    {
+        auto take = std::make_shared<Take>();
+        take->sampleRate = rate;
+        for (int i = 0; i < 2400; ++i)
+            take->head.push_back (0.2f * (float) std::sin (juce::MathConstants<double>::twoPi * 55.0 * i / rate + which));
+        take->frames = (juce::int64) take->head.size();
+        return take;
+    };
+    for (int l = 0; l < renders::spec (Articulation::mute).layers; ++l)
+    {
+        library->add (Articulation::mute, 0, 0, l, Stroke::down, 0, make (1));
+        library->add (Articulation::mute, 0, 0, l, Stroke::down, 1, make (2));
+        library->add (Articulation::mute, 0, 0, l, Stroke::up, 0, make (1));   // the same recording as down 1
+        library->add (Articulation::mute, 0, 0, l, Stroke::up, 1, make (3));
+    }
     Guitar g;
-    g.prepare (rate);
+    g.prepare (sampleRate);
     Settings s;
     s.library = library.get();
     s.keyMap = KeyMap::factory;
-    std::vector<float> l (4800, 0.0f), r (4800, 0.0f);
-    juce::MidiBuffer midi;
-    const auto noteAt = 1000;
-    midi.addEvent (juce::MidiMessage::noteOn (1, 45, (juce::uint8) 100), noteAt);
-    g.process (l.data(), r.data(), (int) l.size(), midi, 0, s);
-    auto pickAt = -1;
-    for (int i = 0; i < (int) l.size() && pickAt < 0; ++i)
-        if (std::abs (l[(size_t) i]) > 0.05f)
-            pickAt = i;
-    INFO ("the pick at " << pickAt << ", the note-on at " << noteAt);
-    // (the sine's first sample over 0.05 comes a few samples after the step)
-    CHECK (pickAt - noteAt >= (int) (takeStartSeconds * rate));
-    CHECK (pickAt - noteAt <= (int) (takeStartSeconds * rate) + 8);
-    // nothing loud before it: the lead-in faded in, no click
-    for (int i = noteAt; i < noteAt + (int) (takeStartSeconds * rate) - 2; ++i)
-        CHECK (std::abs (l[(size_t) i]) < 0.01f);
+    std::vector<float> l (blockSize), r (blockSize);
+    juce::MidiBuffer ks;
+    ks.addEvent (juce::MidiMessage::noteOn (1, 13, (juce::uint8) 100), 0);   // C#-1: palm mute
+    g.process (l.data(), r.data(), blockSize, ks, 0, s);
+    std::vector<juce::uint64> played;
+    for (int i = 0; i < 24; ++i)
+    {
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 33, (juce::uint8) 38), 0);
+        g.process (l.data(), r.data(), blockSize, midi, 0, s);
+        played.push_back (g.lastTake()->fingerprint);
+    }
+    for (size_t i = 1; i < played.size(); ++i)
+        CHECK (played[i] != played[i - 1]);
+    CHECK (std::set<juce::uint64> (played.begin(), played.end()).size() == 3);   // every recording still played
 }
 
 // PARAGON_AB_SUITE_MIDI=<tools/ab-suite's MIDI file> ./GuitarCoreTests "[ab-suite]": plays the A/B suite through the
@@ -1831,4 +1973,60 @@ TEST_CASE ("Play the A/B suite through the engine", "[.][ab-suite]")
         w->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples());
     }
     CHECK (csv.size() > 400);
+}
+
+TEST_CASE ("0.7.5: a note let go within 1.17 s rings on ~0.15 s, then damps; a longer one damps at once; a re-pick cuts the ring", "[guitar][engine]")
+{
+    // The low A, 55 Hz in the tone guitar, held for `held` seconds, then its level 0.05-0.10 s and 0.25-0.30 s after the note-off.
+    const auto after = [] (double held, bool repick = false)
+    {
+        Player p;
+        p.settings.forceString = 0;   // (everything on the low A)
+        std::vector<std::pair<juce::MidiMessage, int>> events { { Player::on (33, 90), 0 }, { Player::off (33), (int) (held * sampleRate) } };
+        if (repick)   // the low A's 12th fret (an octave up: easy to tell apart), 20 ms after the note-off
+            events.push_back ({ Player::on (45, 90), (int) ((held + 0.02) * sampleRate) });
+        p.play (held + 0.5, events);
+        const auto off = (size_t) (held * sampleRate);
+        return std::pair { levelAt (p.left, 55.0, off + (size_t) (0.07 * sampleRate), (size_t) (0.06 * sampleRate)),
+                           levelAt (p.left, 55.0, off + (size_t) (0.25 * sampleRate), (size_t) (0.06 * sampleRate)) };
+    };
+    const auto [shortEarly, shortLate] = after (0.3);
+    CHECK (shortEarly > 0.15);            // still ringing at nearly its full level (0.25 x 90/45 here: ~0.2-0.25)
+    CHECK (shortLate < 0.01);             // gone by a quarter second
+    const auto [longEarly, longLate] = after (1.5);
+    CHECK (longEarly < 0.02);             // RELEASE's 40 ms fade, at once
+    CHECK (longLate < 0.01);
+    const auto [cutEarly, cutLate] = after (0.3, true);
+    CHECK (cutEarly < 0.02);              // the next note on its string faded it at once
+    (void) cutLate;
+}
+
+// 0.7.6: what a guitar folder on disk loads as (hidden): PARAGON_GUITAR_FOLDER=<folder> GuitarCoreTests "[load-folder]".
+// Prints each string's takes, the fewest and most different takes a stroke, and the noises, through Library::load
+// itself: a converted folder (the Metal GTX converter) is checked this way before it's sent.
+TEST_CASE ("0.7.6: load a guitar folder and say what's in it", "[.][load-folder]")
+{
+    const auto path = juce::SystemStats::getEnvironmentVariable ("PARAGON_GUITAR_FOLDER", {});
+    if (path.isEmpty())
+        SKIP ("PARAGON_GUITAR_FOLDER not set");
+    const auto library = Library::load (juce::File (path));
+    for (const auto a : { Articulation::sustain, Articulation::mute })
+        for (int s = 0; s < numStrings; ++s)
+        {
+            auto fewest = 99, most = 0, positions = 0;
+            for (int f = 0; f <= numFrets; ++f)
+                for (int l = 0; l < renders::spec (a).layers; ++l)
+                    for (const auto k : { Stroke::down, Stroke::up })
+                        if (const auto n = library->roundRobinsOf (a, s, f, l, k); n > 0)
+                        {
+                            fewest = juce::jmin (fewest, n);
+                            most = juce::jmax (most, n);
+                            ++positions;
+                        }
+            std::cout << (a == Articulation::sustain ? "sustain" : "mute   ") << " string " << s << ": " << library->count (a, s)
+                      << " takes, " << positions << " fret/dynamic/strokes, " << (positions > 0 ? fewest : 0) << "-" << most
+                      << " a stroke\n";
+        }
+    std::cout << "noises: " << library->noiseTotal() << "\n";
+    CHECK (library->total() > 0);
 }
