@@ -474,6 +474,16 @@ void IconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
     auto content = bounds.reduced (text.isEmpty() ? 4.0f : 8.0f, 0.0f);
     const auto iconSize = juce::jmin (18.0f, bounds.getHeight() * 0.5f);
 
+    if (badge)
+    {
+        // A new version is ready: an orange dot with a little glow, top right.
+        const auto dot = juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ bounds.getRight() - 8.0f, bounds.getY() + 9.0f });
+        g.setColour (ParagonColours::accent.withAlpha (0.3f));
+        g.fillEllipse (dot.expanded (2.5f));
+        g.setColour (ParagonColours::accent);
+        g.fillEllipse (dot);
+    }
+
     if (text.isEmpty())
     {
         Icons::draw (g, icon, content.withSizeKeepingCentre (iconSize, iconSize), colour, 1.6f, on);

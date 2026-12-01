@@ -85,6 +85,18 @@ SettingsPage::SettingsPage (ParagonX1AudioProcessor& p)
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& c) { if (c.getResult().existsAsFile()) { processor.importMidiLinks (c.getResult()); rebuildLinks(); } });
     };
+    // CHECK FOR UPDATES (0.5.0).
+    checkUpdates.setTooltip ("Ask GitHub whether there's a newer Paragon PR7-A, and see what's new in it");
+    autoUpdates.setTooltip ("Look for a new version once a day when PR7-A's window opens (it only lights CHECK FOR UPDATES "
+                            "and the SETTINGS tab; nothing pops up). Saved on this computer.");
+    checkUpdates.onClick = [this] { processor.getUpdater().check(); };
+    autoUpdates.onClick = [this] { processor.getUpdater().setAutoCheck (autoUpdates.getToggleState()); };
+    autoUpdates.setToggleState (processor.getUpdater().getAutoCheck(), juce::dontSendNotification);
+    addAndMakeVisible (checkUpdates);
+    addAndMakeVisible (autoUpdates);
+    processor.getUpdater().addChangeListener (this);
+    showUpdates();
+
     linkView.setViewedComponent (&linkList, false);
     linkView.setScrollBarsShown (true, false);
     addAndMakeVisible (linkView);
@@ -148,7 +160,26 @@ SettingsPage::~SettingsPage()
 {
     stopTimer();
     processor.rigBroadcaster.removeChangeListener (this);
+    processor.getUpdater().removeChangeListener (this);
     Finish::changes().removeChangeListener (this);
+}
+
+void SettingsPage::changeListenerCallback (juce::ChangeBroadcaster* source)
+{
+    if (source == &processor.getUpdater())
+        showUpdates();
+    else
+        showFinish();
+}
+
+void SettingsPage::showUpdates()
+{
+    const auto& updater = processor.getUpdater();
+    const auto busy = updater.getState() == PluginUpdater::State::checking;
+    checkUpdates.setButtonText (busy ? "CHECKING..." : updater.isLit() ? "UPDATE READY: " + updater.getAnswer().newest
+                                                                        : juce::String ("CHECK FOR UPDATES"));
+    styleButton (checkUpdates, updater.isLit());   // lit like the primary keys
+    autoUpdates.setToggleState (updater.getAutoCheck(), juce::dontSendNotification);
 }
 
 void SettingsPage::showFinish()
@@ -225,7 +256,7 @@ void SettingsPage::resized()
     area.removeFromLeft (12);
     rigsArea = area.removeFromTop (170);
     area.removeFromTop (12);
-    aboutArea = area.removeFromBottom (150);
+    aboutArea = area.removeFromBottom (200);
     area.removeFromBottom (12);
     midiArea = area;
     namesChoice.setBounds (keysArea.reduced (24, 18).removeFromBottom (ParamControl::knobHeight - 20).withWidth (140));
@@ -243,6 +274,12 @@ void SettingsPage::resized()
     for (size_t i = 0; i < linkRows.size(); ++i)
         linkRows[i]->setBounds (0, (int) i * 26, linkList.getWidth(), 24);
 
+    {
+        auto updates = aboutArea.reduced (24, 18).removeFromBottom (30);
+        checkUpdates.setBounds (updates.removeFromLeft (220));
+        updates.removeFromLeft (16);
+        autoUpdates.setBounds (updates.removeFromLeft (200));
+    }
     openFolder.setBounds (rigsArea.reduced (24, 18).withTrimmedTop (98).removeFromTop (32).withWidth (220));
     auto finishButtons = finishArea.reduced (24, 18).withTrimmedTop (98).removeFromTop (32);
     const auto buttonWidth = juce::jmin (150, (finishButtons.getWidth() - 12) / 2);

@@ -8,6 +8,7 @@ add_executable(ParagonX1Tests
     TestMain.cpp
     GuitarTests.cpp
     PluginTests.cpp
+    UpdateTests.cpp
     EditorSnapshot.cpp)
 
 # Link the plugin's shared code (processor, editor, JUCE modules) so the

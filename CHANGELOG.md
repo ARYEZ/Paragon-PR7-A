@@ -2,6 +2,27 @@
 
 Each version's notes appear on its GitHub Release page.
 
+## 0.5.0
+
+PR7-A's own (the same updater as the PR7-S studio's 0.296.0-0.299.1, shared by the family):
+
+- **CHECK FOR UPDATES** in SETTINGS > ABOUT. It asks GitHub for PR7-A's releases on a background thread (PR7-A plays on
+  meanwhile) and says UP TO DATE, or "x.y.z IS READY" with the notes of every newer version and three choices:
+  - **UPDATE** downloads the Windows zip (a progress bar, with CANCEL), unpacks it, and starts a small helper that
+    waits for your DAW to close, then copies the new `Paragon PR7-A.vst3` over the old one. A plug-in can't replace
+    itself while the DAW has it loaded (Windows locks the file), so the box says "THE UPDATE INSTALLS WHEN YOU CLOSE
+    <your DAW>". Nothing restarts by itself. The next time PR7-A opens it says "UPDATED TO x.y.z" once.
+  - **DOWNLOAD ONLY** saves the zip in `Documents\Paragon\Paragon PR7-A\Updates`, to install by hand.
+  - **LATER** closes the box.
+- **If your VST3 folder needs admin rights** (`C:\Program Files\Common Files\VST3` usually does), PR7-A can't copy
+  itself there. It says so and opens the folder with the new version, so you can copy it in by hand with the DAW
+  closed. Windows asks for permission.
+- **A quiet check** when PR7-A's window opens, at most once a day. It only lights CHECK FOR UPDATES ("UPDATE READY")
+  and puts a dot on the SETTINGS tab; nothing pops up. **CHECK ONCE A DAY** beside the key turns it off. The setting
+  is saved on this computer, in PR7-A's settings file.
+- A download that fails, stops short or is cancelled is deleted. The helper writes what it did to `update log.txt`
+  in the Updates folder.
+
 ## 0.4.4
 
 PR7-I 0.7.7:

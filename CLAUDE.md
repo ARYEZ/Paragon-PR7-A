@@ -58,6 +58,22 @@ plus the body tracer (commit `9c0dc39`), as PR7-I started from PR7-D.
   default). The owner loads the converted "Metal GTX R" folder here (`tools/metal-gtx`, `--side right`) for
   higher-octave chords over Rogue's rhythms, "Metal GTX L" in PR7-I.
 - **0.4.4 (PR7-I 0.7.7):** the loader finds take folders below the one chosen; nothing of PR7-A's own changed.
+- **0.5.0, CHECK FOR UPDATES (PR7-A's own; the owner asked for it in every PR7 plug-in):** `source/engine/Updates.*`
+  copied **unchanged** from PR7-S `e2c3800` (0.299.1; namespace `paragon::updates`, juce_core / juce_events only):
+  don't edit them here, take PR7-S's newer copy instead. `source/PluginUpdater.*` (owned by the processor, so closing
+  the window neither waits on the network nor loses a download): PR7-A's `UpdateSource` (`ARYEZ/Paragon-PR7-A`, zips
+  ending `-Windows-VST3.zip` / `-Linux-VST3.zip`, none for macOS, `Documents/Paragon/Paragon PR7-A/Updates`),
+  `findVst3Bundle` (up from `currentExecutableFile` to the `.vst3` folder: the Windows binary is itself named
+  `.vst3`, so it starts from its folder), `installPlan` (wait for the DAW's pid up to a week, copy the bundle's
+  contents, start nothing), states for `ui/UpdatePanel.*` (the box over the window, the ProgressBox's look; the
+  download in the ProgressBox with CANCEL), the settings (`updateCheckAuto`, `updateLastCheck`,
+  `updateJustInstalled`, `updateInstallPid` in FINISH's settings file). "Didn't install" is only said from another
+  DAW session (another pid): in the same one the helper is still waiting. The quiet check and UPDATED TO run only in a
+  real host (`quietUpdateChecksAllowed`: not the tests (no wrapper), not pluginval). SETTINGS > ABOUT: CHECK FOR
+  UPDATES (lit "UPDATE READY: x") and CHECK ONCE A DAY; the SETTINGS tab's dot (`IconButton::setBadge`). Linux needs
+  `JUCE_USE_CURL=1` and libcurl (CMake, CI's apt list). Tests `tests/UpdateTests.cpp`; `[.updates-live]` asks
+  GitHub; snapshots `PARAGON_SNAPSHOT_UPDATE=ready|lit|waiting|admin|installed`. If PR7-I gets its own copy, merge
+  it and keep PR7-A's `UpdateSource`.
 - **Release workflow:** `Paragon PR7-A.vst3`, `ParagonPR7-A-${TAG}-...` zips, "Paragon PR7-A ${TAG}" (the seed commit
   switched the release job off; 0.1.0 switched it back on).
 - **README, CHANGELOG** (from 0.1.0).

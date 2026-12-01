@@ -4,6 +4,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "LevelMeterSource.h"
+#include "PluginUpdater.h"
 #include "Parameters.h"
 #include "guitar/Guitar.h"
 #include "guitar/PolyWindow.h"
@@ -83,6 +84,15 @@ public:
     const RigLibrary::Entry* findCurrentRigEntry() const;
     bool isRigModified() const noexcept { return rigModified.load(); }
     juce::ChangeBroadcaster rigBroadcaster;
+
+    // CHECK FOR UPDATES (0.5.0): here rather than in the window, so closing it neither waits for a network read nor
+    // loses a download. The quiet check when the window opens runs only in a real host: not in the tests or snapshots
+    // (the processor made directly: no wrapper) and not in pluginval (CI shouldn't depend on reaching GitHub).
+    PluginUpdater& getUpdater() noexcept { return updater; }
+    bool quietUpdateChecksAllowed() const
+    {
+        return wrapperType != juce::AudioProcessor::wrapperType_Undefined && ! juce::PluginHostType().isPluginval();
+    }
 
     // UNDO: every change to the sound, a whole knob turn or a preset loaded, is one step.
     bool canUndo() const { return history.canUndo(); }
@@ -214,6 +224,7 @@ private:
     std::array<std::array<juce::String, guitar::numStrings>, guitar::numArticulations> importReports;
     std::atomic<int> importingNoise { -1 };
     std::array<juce::String, guitar::noises::numRows> noiseReports;
+    PluginUpdater updater;
     juce::ThreadPool jobs { juce::ThreadPoolOptions().withThreadName ("PR7-A guitar").withNumberOfThreads (1) };
 
     // The audio thread's parameters.

@@ -15,12 +15,16 @@
 //   PARAGON_SNAPSHOT_RENDERS=mute    RENDERS on PALM MUTE
 //   PARAGON_SNAPSHOT_FINISH=aurora   the AURORA finish (also =neon or =white); otherwise OBSIDIAN, the default
 //   PARAGON_SNAPSHOT_PROGRESS=1      the progress box: a render import 62% done, with CANCEL
+//   PARAGON_SNAPSHOT_UPDATE=ready    CHECK FOR UPDATES' box with a made-up newer version (=lit: only SETTINGS' key and
+//                                    tab lit; =waiting: waiting for the DAW to close; =admin: the VST3 folder not
+//                                    writable; =installed: UPDATED TO)
 //   PARAGON_SNAPSHOT_MIDI=1          demo MIDI links and a knob learning (with PAGE=settings: the links list)
 #include <catch2/catch_test_macros.hpp>
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "ui/Finish.h"
+#include "engine/Updates.h"
 
 using namespace guitar;
 
@@ -141,6 +145,46 @@ TEST_CASE ("Render the editor to a PNG", "[.][snapshot]")
     view->getFretboard().refresh();
     if (env ("PARAGON_SNAPSHOT_PROGRESS") == "1")
         view->getProgressBox().show ({ "IMPORTING STRING 7 (LOW A)", [] { return 0.62; }, [] {} });
+    const juce::TemporaryFile updateSettings (".settings"), updateFolder;
+    if (const auto update = env ("PARAGON_SNAPSHOT_UPDATE"); update.isNotEmpty())
+    {
+        // A made-up newer version (never GitHub), its notes shaped like the CHANGELOG's.
+        auto& updater = processor.getUpdater();
+        updater.setForTests (updateSettings.getFile());
+        paragon::updates::Answer answer;
+        answer.reached = answer.newer = true;
+        answer.newest = "0.5.1";
+        paragon::updates::Release newest, before;
+        newest.version = "0.5.1";
+        newest.notes = "PR7-I 0.7.9:\n\n- **Tighter palm mutes.** Re-picking a string now cuts the note ringing on it "
+                       "within 5 ms, so 16th-note chugs stay apart.\n- **CAPO** remembers its fret with the project.";
+        before.version = "0.5.0";
+        before.notes = "- **CHECK FOR UPDATES** in SETTINGS > ABOUT: asks GitHub for a newer PR7-A, shows what's new, and "
+                       "UPDATE installs it when you close your DAW.";
+        answer.since = { newest, before };
+        answer.asset = paragon::updates::Asset { "ParagonPR7-A-v0.5.1-Windows-VST3.zip", "https://example.com", 12000000 };
+        updater.showAnswer (answer, update == "lit");
+        if (update == "waiting" || update == "admin")
+        {
+            const auto unpacked = updateFolder.getFile().getChildFile ("Paragon PR7-A 0.5.1");
+            unpacked.getChildFile (PluginUpdater::bundleName).createDirectory();
+            const auto installed = updateFolder.getFile().getChildFile ("VST3").getChildFile (PluginUpdater::bundleName);
+            if (update == "waiting")
+                installed.createDirectory();
+            updater.setInstalledBundleForTests (installed);
+            updater.install (unpacked, "0.5.1");
+        }
+        if (update == "installed")
+        {
+            {
+                juce::PropertiesFile f (updateSettings.getFile(), {});
+                f.setValue ("updateJustInstalled", JucePlugin_VersionString);
+                f.saveIfNeeded();
+            }
+            updater.showAfterInstall();
+        }
+        updater.dispatchPendingMessages();   // (the panel, key and tab follow it by change messages: no message loop here)
+    }
 
     const auto width = juce::jmax (960, juce::SystemStats::getEnvironmentVariable ("PARAGON_SNAPSHOT_WIDTH", "1600").getIntValue());
     editor->setSize (width, width * 9 / 16);
