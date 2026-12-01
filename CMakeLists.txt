@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.24)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "macOS architectures")
 
-project(ParagonX1 VERSION 0.4.4 LANGUAGES C CXX)
+project(ParagonX1 VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,18 +20,19 @@ option(PARAGON_BUILD_TESTS "Build the unit tests" ON)
 include(cmake/Dependencies.cmake)
 
 juce_add_plugin(ParagonX1
-    PRODUCT_NAME             "Paragon PR7-I" # the guitar instrument of the PR7 family (seeded from PR7-D 0.60.0): its own name, bundle ID and plugin code, so it installs beside the others
+    PRODUCT_NAME             "Paragon PR7-A" # the PR7 family's second guitar instrument (seeded from PR7-I 0.4.4): its own name, bundle ID and plugin code, so it installs beside PR7-I
     COMPANY_NAME             "Paragon"
-    BUNDLE_ID                "com.paragon.paragonpr7i"
+    BUNDLE_ID                "com.paragon.paragonpr7a"
     PLUGIN_MANUFACTURER_CODE Prgn     # four characters, at least one upper case
-    PLUGIN_CODE              Pr7i     # four characters, exactly one upper case; never PR7-G's Px1a, PR7-B's Pr7b, PR7-V's Pr7v, PR7-C's Pr7c, PR7-X's (was PR7-E) Pr7e, PR7-K's Pr7k, PR7-D's Pr7d or PR7-M's Pr7m
+    PLUGIN_CODE              Pr7a     # four characters, exactly one upper case; never PR7-I's Pr7i, PR7-G's Px1a, PR7-B's Pr7b, PR7-V's Pr7v, PR7-C's Pr7c, PR7-X's (was PR7-E) Pr7e, PR7-K's Pr7k, PR7-D's Pr7d or PR7-M's Pr7m
     FORMATS                  VST3
     IS_SYNTH                 TRUE     # an instrument: MIDI in, sound out
     NEEDS_MIDI_INPUT         TRUE
     NEEDS_MIDI_OUTPUT        FALSE
     IS_MIDI_EFFECT           FALSE
     VST3_CATEGORIES          Instrument Sampler
-    COPY_PLUGIN_AFTER_BUILD  FALSE)
+    COPY_PLUGIN_AFTER_BUILD  FALSE
+    NEEDS_CURL               TRUE)   # (0.5.0) CHECK FOR UPDATES: JUCE_USE_CURL=1 and libcurl on Linux (WinINet on Windows)
 
 # Inter (SIL Open Font License, see resources/fonts/OFL-LICENSE.txt), built
 # into the plugin so it looks the same on every computer, as in the mockup.
@@ -59,6 +60,8 @@ target_sources(ParagonX1
         # THE GUITAR (0.2.0): fretting, the render list and its import, the takes, the playing engine.
         source/guitar/Fretting.cpp
         source/guitar/RenderList.cpp
+        source/guitar/NoiseLists.cpp
+        source/guitar/NoiseImport.cpp
         source/guitar/RenderImport.cpp
         source/guitar/RoundRobinCheck.cpp
         source/guitar/GuitarLibrary.cpp
@@ -77,16 +80,22 @@ target_sources(ParagonX1
         source/ui/Fretboard.cpp
         source/ui/RendersPage.cpp
         source/ui/GuitarView.cpp
+        source/ui/GuitarRack.cpp
+        source/ui/PedalBody.cpp
+        source/ui/LedDisplay.cpp
         source/ui/MainView.cpp
         source/ui/ParagonLookAndFeel.cpp
-        source/ui/Finish.cpp)
+        source/ui/Finish.cpp
+        # CHECK FOR UPDATES (0.5.0): the family's shared updater (PR7-S 0.299.1's, unchanged) and its panel.
+        source/engine/Updates.cpp
+        source/PluginUpdater.cpp
+        source/ui/UpdatePanel.cpp)
 
 target_include_directories(ParagonX1 PUBLIC source)
 
 target_compile_definitions(ParagonX1
     PUBLIC
         JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_USE_MP3AUDIOFORMAT=0)
 

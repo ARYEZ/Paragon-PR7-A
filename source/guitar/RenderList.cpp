@@ -28,12 +28,19 @@ namespace guitar::renders
         auto t = leadInSeconds + noteDelaySeconds;
         for (int fret = 0; fret <= numFrets; ++fret)
             for (int layer = 0; layer < s.layers; ++layer)
-                for (int rr = 0; rr < s.roundRobins; ++rr)
-                    for (const auto stroke : { Stroke::down, Stroke::up })
+            {
+                // Each note's downs in a row, then its ups (the "v2" lists): 0.6.2 for palm mute, 0.7.3 for sustain. The
+                // owner's palm mute and order checks: Jupiter has 8 down / 6 up palm mutes a note but plays only ~4 of
+                // each when the strokes alternate, all of them when a stroke repeats. The A/B suite (0.7.3) found the same
+                // for sustain: the first sustain lists (down, up, down, up) left PR7-I one sustain take a stroke (its low A
+                // repeated 8ths alternated two recordings) where the round-robin check measured Jupiter's two a stroke.
+                for (const auto stroke : { Stroke::down, Stroke::up })
+                    for (int rr = 0; rr < s.roundRobins; ++rr)
                     {
                         result.push_back ({ string, fret, layer, stroke, rr, t, a });
                         t += s.slotSeconds;
                     }
+            }
         return result;
     }
 
@@ -79,7 +86,10 @@ namespace guitar::renders
     juce::String fileName (Articulation a, int string)
     {
         const auto which = string == 0 ? juce::String ("low A") : string == numStrings - 1 ? juce::String ("high E") : stringName (string);
-        return "PR7-I " + articulationName (a) + " - String " + juce::String (playerNumber (string)) + " (" + which + ")";
+        // (0.6.2 palm mute, 0.7.3 sustain: the lists in their new order are "v2", so a render of the first ones, whose
+        // strokes alternate, isn't taken for one of these.)
+        return "PR7-A " + articulationName (a) + " v2 - String " + juce::String (playerNumber (string))
+             + " (" + which + ")";
     }
 
     juce::String takeFileName (Articulation a, const Take& t)
@@ -108,7 +118,7 @@ namespace guitar::renders
         id.layer = parts[2].substring (1).getIntValue();
         id.stroke = parts[3] == "d" ? Stroke::down : Stroke::up;
         if (id.string < 0 || id.string >= numStrings || id.fret < 0 || id.fret > numFrets || id.layer < 0
-            || id.layer >= spec (id.articulation).layers || id.roundRobin < 0 || id.roundRobin >= spec (id.articulation).roundRobins)
+            || id.layer >= spec (id.articulation).layers || id.roundRobin < 0 || id.roundRobin >= maxRoundRobins)   // 0.7.6: any of the 8 slots
             return std::nullopt;
         return id;
     }

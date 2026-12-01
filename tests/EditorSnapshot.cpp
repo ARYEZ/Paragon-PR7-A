@@ -3,6 +3,9 @@
 // Options (environment variables):
 //   PARAGON_SNAPSHOT_WIDTH=n         the window's width (default 1600; 3200 for a sharp 2x look)
 //   PARAGON_SNAPSHOT_PAGE=guitar|renders|presets|settings   (guitar, the default)
+//   PARAGON_SNAPSHOT_RACK=fretting|noises                  (the GUITAR page's rack on its FRETTING or NOISES page)
+//   PARAGON_SNAPSHOT_RACKHIDDEN=1                          (0.6.3: the rack hidden, HIDE RACK pressed)
+//   PARAGON_SNAPSHOT_RENDERS=noises                        (the RENDERS page's NOISES tab)
 //   PARAGON_SNAPSHOT_PRESET=name     that factory preset loaded
 //   PARAGON_SNAPSHOT_PARAMS=id=value,...   parameters set (real units)
 //   PARAGON_SNAPSHOT_NOTES=1         a guitar of made-up takes (every string, frets 0-24; the low A, E and B strings
@@ -10,14 +13,18 @@
 //                                    held, lit on the fretboard; =2 an open power chord and a note up the neck; =3 a
 //                                    palm-muted D5 (rings) and an open high E (a dot)
 //   PARAGON_SNAPSHOT_RENDERS=mute    RENDERS on PALM MUTE
-//   PARAGON_SNAPSHOT_FINISH=0|1|2    the plugin's finish (pearl white, pearl black, pearl white + neon)
+//   PARAGON_SNAPSHOT_FINISH=aurora   the AURORA finish (also =neon or =white); otherwise OBSIDIAN, the default
 //   PARAGON_SNAPSHOT_PROGRESS=1      the progress box: a render import 62% done, with CANCEL
+//   PARAGON_SNAPSHOT_UPDATE=ready    CHECK FOR UPDATES' box with a made-up newer version (=lit: only SETTINGS' key and
+//                                    tab lit; =waiting: waiting for the DAW to close; =admin: the VST3 folder not
+//                                    writable; =installed: UPDATED TO)
 //   PARAGON_SNAPSHOT_MIDI=1          demo MIDI links and a knob learning (with PAGE=settings: the links list)
 #include <catch2/catch_test_macros.hpp>
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "ui/Finish.h"
+#include "engine/Updates.h"
 
 using namespace guitar;
 
@@ -109,8 +116,11 @@ TEST_CASE ("Render the editor to a PNG", "[.][snapshot]")
         processor.startMidiLearn (ParamIDs::handPosition);
     }
 
-    if (const auto f = env ("PARAGON_SNAPSHOT_FINISH"); f.isNotEmpty())
-        Finish::set ((Finish::Type) juce::jlimit (0, 2, f.getIntValue()), false);
+    {
+        // Not saved as the preference.
+        const auto f = env ("PARAGON_SNAPSHOT_FINISH");
+        Finish::set (f == "aurora" || f == "neon" || f == "white" ? Finish::Type::aurora : Finish::Type::obsidian, false);
+    }
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
     auto* view = dynamic_cast<MainView*> (editor->getChildComponent (0));
     REQUIRE (view != nullptr);
@@ -123,10 +133,58 @@ TEST_CASE ("Render the editor to a PNG", "[.][snapshot]")
     else if (page == "renders")
         view->showPage (MainView::Page::renders);
     view->getRendersPage().refresh();
+    if (env ("PARAGON_SNAPSHOT_RACK") == "fretting")
+        view->getGuitarView().getRack().setPage (GuitarRack::Page::fretting);
+    if (env ("PARAGON_SNAPSHOT_RACK") == "noises")
+        view->getGuitarView().getRack().setPage (GuitarRack::Page::noises);
+    if (env ("PARAGON_SNAPSHOT_RENDERS") == "noises")
+        view->getRendersPage().showNoises();
+    if (env ("PARAGON_SNAPSHOT_RACKHIDDEN") == "1")
+        processor.setRackHidden (true);   // (refresh shows it)
     view->getGuitarView().refresh();
     view->getFretboard().refresh();
     if (env ("PARAGON_SNAPSHOT_PROGRESS") == "1")
         view->getProgressBox().show ({ "IMPORTING STRING 7 (LOW A)", [] { return 0.62; }, [] {} });
+    const juce::TemporaryFile updateSettings (".settings"), updateFolder;
+    if (const auto update = env ("PARAGON_SNAPSHOT_UPDATE"); update.isNotEmpty())
+    {
+        // A made-up newer version (never GitHub), its notes shaped like the CHANGELOG's.
+        auto& updater = processor.getUpdater();
+        updater.setForTests (updateSettings.getFile());
+        paragon::updates::Answer answer;
+        answer.reached = answer.newer = true;
+        answer.newest = "0.5.1";
+        paragon::updates::Release newest, before;
+        newest.version = "0.5.1";
+        newest.notes = "PR7-I 0.7.9:\n\n- **Tighter palm mutes.** Re-picking a string now cuts the note ringing on it "
+                       "within 5 ms, so 16th-note chugs stay apart.\n- **CAPO** remembers its fret with the project.";
+        before.version = "0.5.0";
+        before.notes = "- **CHECK FOR UPDATES** in SETTINGS > ABOUT: asks GitHub for a newer PR7-A, shows what's new, and "
+                       "UPDATE installs it when you close your DAW.";
+        answer.since = { newest, before };
+        answer.asset = paragon::updates::Asset { "ParagonPR7-A-v0.5.1-Windows-VST3.zip", "https://example.com", 12000000 };
+        updater.showAnswer (answer, update == "lit");
+        if (update == "waiting" || update == "admin")
+        {
+            const auto unpacked = updateFolder.getFile().getChildFile ("Paragon PR7-A 0.5.1");
+            unpacked.getChildFile (PluginUpdater::bundleName).createDirectory();
+            const auto installed = updateFolder.getFile().getChildFile ("VST3").getChildFile (PluginUpdater::bundleName);
+            if (update == "waiting")
+                installed.createDirectory();
+            updater.setInstalledBundleForTests (installed);
+            updater.install (unpacked, "0.5.1");
+        }
+        if (update == "installed")
+        {
+            {
+                juce::PropertiesFile f (updateSettings.getFile(), {});
+                f.setValue ("updateJustInstalled", JucePlugin_VersionString);
+                f.saveIfNeeded();
+            }
+            updater.showAfterInstall();
+        }
+        updater.dispatchPendingMessages();   // (the panel, key and tab follow it by change messages: no message loop here)
+    }
 
     const auto width = juce::jmax (960, juce::SystemStats::getEnvironmentVariable ("PARAGON_SNAPSHOT_WIDTH", "1600").getIntValue());
     editor->setSize (width, width * 9 / 16);

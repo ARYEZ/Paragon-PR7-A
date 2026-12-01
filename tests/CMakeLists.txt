@@ -8,6 +8,7 @@ add_executable(ParagonX1Tests
     TestMain.cpp
     GuitarTests.cpp
     PluginTests.cpp
+    UpdateTests.cpp
     EditorSnapshot.cpp)
 
 # Link the plugin's shared code (processor, editor, JUCE modules) so the
@@ -29,6 +30,8 @@ add_executable(GuitarCoreTests
     GuitarTests.cpp
     ../source/guitar/Fretting.cpp
     ../source/guitar/RenderList.cpp
+    ../source/guitar/NoiseLists.cpp
+    ../source/guitar/NoiseImport.cpp
     ../source/guitar/RenderImport.cpp
     ../source/guitar/RoundRobinCheck.cpp
     ../source/guitar/GuitarLibrary.cpp

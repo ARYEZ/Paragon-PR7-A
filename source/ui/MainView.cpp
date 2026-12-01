@@ -75,7 +75,8 @@ MainView::MainView (ParagonX1AudioProcessor& processorToShow)
       rendersPage (processorToShow),
       guitarView (processorToShow),
       rigBrowser (processorToShow),
-      settingsPage (processorToShow)
+      settingsPage (processorToShow),
+      updatePanel (processorToShow.getUpdater())
 {
     setOpaque (true);   // it fills itself: nothing behind it needs drawing
     for (auto* tab : { &guitarTab, &rendersTab, &presetsTab, &settingsTab })
@@ -117,9 +118,20 @@ MainView::MainView (ParagonX1AudioProcessor& processorToShow)
     fretboard.setVisible (false);
     addChildComponent (rigBrowser);
     addChildComponent (settingsPage);
+    addChildComponent (updatePanel);
     addChildComponent (progressBox);
 
     audioProcessor.rigBroadcaster.addChangeListener (this);
+    // CHECK FOR UPDATES (0.5.0): after an update, UPDATED TO once; then the quiet check, at most once a day (in a
+    // real host only: never in the tests, the snapshots or pluginval).
+    audioProcessor.getUpdater().addChangeListener (this);
+    if (audioProcessor.quietUpdateChecksAllowed())
+    {
+        audioProcessor.getUpdater().showAfterInstall();
+        audioProcessor.getUpdater().checkIfDue();
+    }
+    updatePanel.refresh();
+    settingsTab.setBadge (audioProcessor.getUpdater().isLit());
     refreshRig();
     startTimerHz (5);
     setWantsKeyboardFocus (true);
@@ -128,6 +140,7 @@ MainView::MainView (ParagonX1AudioProcessor& processorToShow)
 MainView::~MainView()
 {
     audioProcessor.rigBroadcaster.removeChangeListener (this);
+    audioProcessor.getUpdater().removeChangeListener (this);
 }
 
 void MainView::showPage (Page newPage)
@@ -160,6 +173,16 @@ void MainView::checkLongJobs (double nowMs)
 {
     if (progressBox.isShowingJob())
         return;
+    // CHECK FOR UPDATES' download (0.5.0), with its CANCEL.
+    auto& updater = audioProcessor.getUpdater();
+    if (updater.getState() == PluginUpdater::State::downloading)
+    {
+        progressBox.show ({ "DOWNLOADING PR7-A " + updater.getAnswer().newest,
+                            [&updater] { return updater.getProgress(); },
+                            [&updater] { updater.cancel(); } });
+        progressBox.toFront (false);
+        return;
+    }
     // IMPORT A RENDER cutting a string's takes.
     if (audioProcessor.getImportProgress() >= 0.0f)
     {
@@ -228,8 +251,17 @@ void MainView::forget (const juce::String& parameterId)
     repaint();
 }
 
-void MainView::changeListenerCallback (juce::ChangeBroadcaster*)
+void MainView::changeListenerCallback (juce::ChangeBroadcaster* source)
 {
+    if (source == &audioProcessor.getUpdater())
+    {
+        // (the panel follows the updater by itself; the tab's dot and the download's progress box here)
+        settingsTab.setBadge (audioProcessor.getUpdater().isLit());
+        checkLongJobs (juce::Time::getMillisecondCounterHiRes());
+        if (progressBox.isVisible())
+            progressBox.toFront (false);
+        return;
+    }
     refreshRig();
 }
 
@@ -341,4 +373,5 @@ void MainView::resized()
     rigBrowser.setBounds (pageArea);
     settingsPage.setBounds (pageArea);
     progressBox.setCentrePosition (getLocalBounds().getCentre());
+    updatePanel.setBounds (getLocalBounds());
 }

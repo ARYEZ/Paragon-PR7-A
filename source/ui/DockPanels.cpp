@@ -3,6 +3,7 @@
 
 #include "Parameters.h"
 #include "guitar/Tuning.h"
+#include "ui/Finish.h"
 #include "ui/ParagonLookAndFeel.h"
 
 namespace DockStyle
@@ -49,7 +50,14 @@ SettingsPage::SettingsPage (ParagonX1AudioProcessor& p)
         processor.getRigLibrary().getFolder().startAsProcess();
     };
 
-    for (auto* component : std::initializer_list<juce::Component*> { &openFolder })
+    obsidian.setTooltip ("OBSIDIAN: a pearl black unit, with black keys and knobs in neon pink-to-orange rings");
+    aurora.setTooltip ("AURORA: a pearl white unit, with black keys and knobs in neon pink-to-orange rings");
+    obsidian.onClick = [] { Finish::set (Finish::Type::obsidian); };
+    aurora.onClick = [] { Finish::set (Finish::Type::aurora); };
+    Finish::changes().addChangeListener (this);
+    showFinish();
+
+    for (auto* component : std::initializer_list<juce::Component*> { &openFolder, &obsidian, &aurora })
         addAndMakeVisible (component);
     processor.rigBroadcaster.addChangeListener (this);
 
@@ -59,7 +67,7 @@ SettingsPage::SettingsPage (ParagonX1AudioProcessor& p)
         styleButton (*button, button == &saveDefault);
         addAndMakeVisible (*button);
     }
-    saveDefault.setTooltip ("A new PR7-I (in any project) starts with these links");
+    saveDefault.setTooltip ("A new PR7-A (in any project) starts with these links");
     exportLinks.setTooltip ("Save these links to a file, to back them up or use on another computer");
     importLinks.setTooltip ("Load links from a file saved with EXPORT");
     clearLinks.setTooltip ("Forget every link (undo isn't kept for links: EXPORT first if you might want them back)");
@@ -77,6 +85,18 @@ SettingsPage::SettingsPage (ParagonX1AudioProcessor& p)
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [this] (const juce::FileChooser& c) { if (c.getResult().existsAsFile()) { processor.importMidiLinks (c.getResult()); rebuildLinks(); } });
     };
+    // CHECK FOR UPDATES (0.5.0).
+    checkUpdates.setTooltip ("Ask GitHub whether there's a newer Paragon PR7-A, and see what's new in it");
+    autoUpdates.setTooltip ("Look for a new version once a day when PR7-A's window opens (it only lights CHECK FOR UPDATES "
+                            "and the SETTINGS tab; nothing pops up). Saved on this computer.");
+    checkUpdates.onClick = [this] { processor.getUpdater().check(); };
+    autoUpdates.onClick = [this] { processor.getUpdater().setAutoCheck (autoUpdates.getToggleState()); };
+    autoUpdates.setToggleState (processor.getUpdater().getAutoCheck(), juce::dontSendNotification);
+    addAndMakeVisible (checkUpdates);
+    addAndMakeVisible (autoUpdates);
+    processor.getUpdater().addChangeListener (this);
+    showUpdates();
+
     linkView.setViewedComponent (&linkList, false);
     linkView.setScrollBarsShown (true, false);
     addAndMakeVisible (linkView);
@@ -140,6 +160,34 @@ SettingsPage::~SettingsPage()
 {
     stopTimer();
     processor.rigBroadcaster.removeChangeListener (this);
+    processor.getUpdater().removeChangeListener (this);
+    Finish::changes().removeChangeListener (this);
+}
+
+void SettingsPage::changeListenerCallback (juce::ChangeBroadcaster* source)
+{
+    if (source == &processor.getUpdater())
+        showUpdates();
+    else
+        showFinish();
+}
+
+void SettingsPage::showUpdates()
+{
+    const auto& updater = processor.getUpdater();
+    const auto busy = updater.getState() == PluginUpdater::State::checking;
+    checkUpdates.setButtonText (busy ? "CHECKING..." : updater.isLit() ? "UPDATE READY: " + updater.getAnswer().newest
+                                                                        : juce::String ("CHECK FOR UPDATES"));
+    styleButton (checkUpdates, updater.isLit());   // lit like the primary keys
+    autoUpdates.setToggleState (updater.getAutoCheck(), juce::dontSendNotification);
+}
+
+void SettingsPage::showFinish()
+{
+    // The chosen finish is lit like the primary buttons.
+    styleButton (obsidian, Finish::get() == Finish::Type::obsidian);
+    styleButton (aurora, Finish::get() == Finish::Type::aurora);
+    repaint();
 }
 
 void SettingsPage::paint (juce::Graphics& g)
@@ -180,14 +228,17 @@ void SettingsPage::paint (juce::Graphics& g)
             g.drawFittedText (what, row, juce::Justification::centredLeft, 1, 0.8f);
         }
     }
+    section (finishArea, "FINISH",
+             "The rack's colour: OBSIDIAN (pearl black) or AURORA (pearl white), both with black keys and knobs in neon pink-to-orange rings. "
+             "Saved on this computer, so every Paragon PR7-A you open uses it.");
     section (rigsArea, "PRESETS", "Your presets are files in this folder, so you can back them up or share them:\n"
                                   + processor.getRigLibrary().getFolder().getFullPathName());
     section (midiArea, "MIDI LINKS", shownLinks.isEmpty()
                  ? juce::String ("None yet. Right-click a knob and choose MIDI learn, then move a knob or fader on your controller.")
                  : juce::String ("Your controller's knobs and faders, and the knobs they turn. Kept with the project; "
-                                 "SAVE AS DEFAULT for every new PR7-I."));
+                                 "SAVE AS DEFAULT for every new PR7-A."));
     section (aboutArea, "ABOUT",
-             juce::String ("Paragon PR7-I v") + JucePlugin_VersionString
+             juce::String ("Paragon PR7-A v") + JucePlugin_VersionString
                  + ". The PR7 family's guitar instrument: a 7-string in drop A played from MIDI, from takes you render or record "
                    "and import (none ship with it). Our own design and code, inspired by how commercial guitar instruments play. "
                    "Put PR7-G after it for amps, cabinets and effects. Free and open source under the GNU AGPLv3.\n"
@@ -198,11 +249,14 @@ void SettingsPage::resized()
 {
     auto area = getLocalBounds();
     // THE KEYSWITCHES (and NOTE NAMES) down the left; PRESETS, MIDI LINKS and ABOUT down the right.
+    // FINISH under them on the left.
     keysArea = area.removeFromLeft (area.getWidth() / 2 - 6);
+    finishArea = keysArea.removeFromBottom (170);
+    keysArea.removeFromBottom (12);
     area.removeFromLeft (12);
     rigsArea = area.removeFromTop (170);
     area.removeFromTop (12);
-    aboutArea = area.removeFromBottom (150);
+    aboutArea = area.removeFromBottom (200);
     area.removeFromBottom (12);
     midiArea = area;
     namesChoice.setBounds (keysArea.reduced (24, 18).removeFromBottom (ParamControl::knobHeight - 20).withWidth (140));
@@ -220,5 +274,15 @@ void SettingsPage::resized()
     for (size_t i = 0; i < linkRows.size(); ++i)
         linkRows[i]->setBounds (0, (int) i * 26, linkList.getWidth(), 24);
 
+    {
+        auto updates = aboutArea.reduced (24, 18).removeFromBottom (30);
+        checkUpdates.setBounds (updates.removeFromLeft (220));
+        updates.removeFromLeft (16);
+        autoUpdates.setBounds (updates.removeFromLeft (200));
+    }
     openFolder.setBounds (rigsArea.reduced (24, 18).withTrimmedTop (98).removeFromTop (32).withWidth (220));
+    auto finishButtons = finishArea.reduced (24, 18).withTrimmedTop (98).removeFromTop (32);
+    const auto buttonWidth = juce::jmin (150, (finishButtons.getWidth() - 12) / 2);
+    obsidian.setBounds (finishButtons.removeFromLeft (buttonWidth));
+    aurora.setBounds (finishButtons.withTrimmedLeft (12).removeFromLeft (buttonWidth));
 }

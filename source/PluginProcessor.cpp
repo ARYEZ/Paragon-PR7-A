@@ -1,11 +1,13 @@
 #include "PluginProcessor.h"
+#include <tuple>
 #include "PluginEditor.h"
 
 namespace
 {
     const juce::Identifier rigNameKey { "rigName" }, rigFileKey { "rigFile" }, rigFactoryKey { "rigFactory" },
                            rigModifiedKey { "rigModified" }, guitarFolderKey { "guitarFolder" }, stateVersionKey { "stateVersion" };
-    constexpr int stateVersion = 2;   // 2: PR7-I 0.2.2 (older projects: VARIATION off, as 0.2.1's 50% was never chosen)
+    constexpr int stateVersion = 3;   // 2: PR7-I 0.2.2 (older projects: VARIATION off, as 0.2.1's 50% was never chosen)
+                                      // 3: PR7-I 0.7.4 (RELEASE 80 ms -> 40, SCRAPES 12% -> 100%, where still the old defaults)
     constexpr double retiredMs = 2000.0;
 }
 
@@ -39,6 +41,9 @@ ParagonX1AudioProcessor::ParagonX1AudioProcessor()
     polyWindowValue = find (ParamIDs::polyWindow);
     biteValue = find (ParamIDs::bite);
     attackValue = find (ParamIDs::attack);
+    releaseNoiseValue = find (ParamIDs::releaseNoise);
+    scrapesValue = find (ParamIDs::scrapes);
+    fretNoiseValue = find (ParamIDs::fretNoise);
 
     rigLibrary = std::make_unique<RigLibrary>();
     if (midiLinksDefaultFile().existsAsFile())
@@ -186,6 +191,10 @@ guitar::Settings ParagonX1AudioProcessor::getGuitarSettings() const noexcept
     s.handResetSeconds = handResetValue->load();
     s.mono = monoValue->load() > 0.5f;
     s.attack = attackValue->load();
+    const auto noiseGain = [] (float db) { return db <= ParamRanges::noiseMinDb + 0.05f ? 0.0f : juce::Decibels::decibelsToGain (db); };
+    s.releaseNoise = noiseGain (releaseNoiseValue->load());
+    s.scrapes = scrapesValue->load();
+    s.fretNoise = noiseGain (fretNoiseValue->load());
     return s;
 }
 
@@ -376,7 +385,7 @@ bool ParagonX1AudioProcessor::waitUntilIdle (int timeoutMs)
 
 juce::File ParagonX1AudioProcessor::renderListFile (guitar::Articulation a, int string) const
 {
-    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Paragon PR7-I")
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Paragon PR7-A")
                           .getChildFile ("Render Lists").getChildFile (guitar::renders::fileName (a, string) + ".mid");
     saveRenderList (a, string, file);
     return file;
@@ -396,7 +405,63 @@ bool ParagonX1AudioProcessor::saveAllRenderLists (const juce::File& folder) cons
     for (const auto a : { guitar::Articulation::sustain, guitar::Articulation::mute })
         for (int s = 0; s < guitar::numStrings; ++s)
             ok = saveRenderList (a, s, folder.getChildFile (guitar::renders::fileName (a, s) + ".mid")) && ok;
+    for (int row = 0; row < guitar::noises::numRows; ++row)   // 0.6.0: the noise lists too
+    {
+        const auto which = guitar::noises::rowList (row);
+        ok = saveNoiseList (row, folder.getChildFile (guitar::noises::fileName (which.list, which.string) + ".mid")) && ok;
+    }
     return ok;
+}
+
+juce::File ParagonX1AudioProcessor::noiseListFile (int row) const
+{
+    const auto which = guitar::noises::rowList (row);
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Paragon PR7-A")
+                          .getChildFile ("Render Lists").getChildFile (guitar::noises::fileName (which.list, which.string) + ".mid");
+    saveNoiseList (row, file);
+    return file;
+}
+
+bool ParagonX1AudioProcessor::saveNoiseList (int row, const juce::File& file) const
+{
+    const auto which = guitar::noises::rowList (row);
+    file.getParentDirectory().createDirectory();
+    file.deleteFile();
+    juce::FileOutputStream out (file);
+    return out.openedOk() && guitar::noises::toMidi (which.list, which.string).writeTo (out);
+}
+
+void ParagonX1AudioProcessor::startNoiseImport (const juce::File& render, int row)
+{
+    if (importingString.load() >= 0 || row < 0 || row >= guitar::noises::numRows)
+        return;   // one at a time
+    importingString = noiseImport;
+    importingNoise = row;
+    importProgress = 0.0f;
+    importCancel = false;
+    const auto folder = getGuitarFolder();
+    jobs.addJob ([this, render, row, folder]
+    {
+        const auto which = guitar::noises::rowList (row);
+        const auto report = guitar::noises::importFile (render, which.list, which.string, folder, &importProgress, &importCancel);
+        {
+            const std::lock_guard<std::mutex> lock (libraryLock);
+            noiseReports[(size_t) row] = report.summary (which.list);
+        }
+        importProgress = -1.0f;
+        importingNoise = -1;
+        importingString = -1;
+        if (report.ok())
+            reloadGuitar();   // (queued after this job)
+        else
+            guitarBroadcaster.sendChangeMessage();
+    });
+}
+
+juce::String ParagonX1AudioProcessor::getNoiseReport (int row) const
+{
+    const std::lock_guard<std::mutex> lock (libraryLock);
+    return row >= 0 && row < guitar::noises::numRows ? noiseReports[(size_t) row] : juce::String();
 }
 
 void ParagonX1AudioProcessor::startImport (const juce::File& render, guitar::Articulation a, int string)
@@ -695,6 +760,15 @@ void ParagonX1AudioProcessor::setStateInformation (const void* data, int sizeInB
     if (savedVersion < 2)
         if (auto* p = parameters.getParameter (ParamIDs::variation))
             p->setValueNotifyingHost (0.0f);
+    if (savedVersion < 3)
+    {
+        // 0.7.3 / 0.7.4, the A/B suite against the reference: the old defaults moved to the reference's (a value set by
+        // hand stays as it was).
+        for (const auto& [id, oldDefault, newDefault] : { std::tuple { ParamIDs::release, 0.08f, 0.04f }, std::tuple { ParamIDs::scrapes, 0.12f, 1.0f } })
+            if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (parameters.getParameter (id)))
+                if (std::abs (p->convertFrom0to1 (p->getValue()) - oldDefault) < 1.0e-4f)
+                    p->setValueNotifyingHost (p->convertTo0to1 (newDefault));
+    }
 
     // THE GUITAR: the project's folder (as it was saved), not necessarily the one chosen last.
     if (juce::File::isAbsolutePath (folder) && juce::File (folder) != getGuitarFolder())

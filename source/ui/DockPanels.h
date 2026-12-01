@@ -32,6 +32,9 @@ public:
 
     // MIDI LINKS (PR7-K's stage 4f): one row per link, each with a button to remove it. For tests: the rows shown.
     int getNumLinkRows() const noexcept { return (int) linkRows.size(); }
+    // CHECK FOR UPDATES (0.5.0), in ABOUT: the key (lit, "UPDATE READY", when a newer version was found) and CHECK ONCE A DAY.
+    juce::TextButton& getCheckUpdatesKey() noexcept { return checkUpdates; }
+    juce::ToggleButton& getAutoUpdatesToggle() noexcept { return autoUpdates; }
     juce::TextButton* getRemoveButton (int row) { return row < (int) linkRows.size() ? linkRows[(size_t) row]->remove.get() : nullptr; }
 
 private:
@@ -54,8 +57,14 @@ private:
 
     ParagonX1AudioProcessor& processor;
     juce::TextButton openFolder { "OPEN PRESETS FOLDER" };
-    juce::Rectangle<int> keysArea, rigsArea, aboutArea;
+    juce::TextButton obsidian { "OBSIDIAN" }, aurora { "AURORA" };   // FINISH (0.7.0)
+    juce::Rectangle<int> keysArea, finishArea, rigsArea, aboutArea;
+    void showFinish();
     ParamControl namesChoice;
 
-    void changeListenerCallback (juce::ChangeBroadcaster*) override { repaint(); }
+    juce::TextButton checkUpdates { "CHECK FOR UPDATES" };
+    juce::ToggleButton autoUpdates { "CHECK ONCE A DAY" };
+    void showUpdates();
+
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
 };

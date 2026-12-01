@@ -2,137 +2,189 @@
 
 Each version's notes appear on its GitHub Release page.
 
+## 0.5.0
+
+PR7-A's own (the same updater as the PR7-S studio's 0.296.0-0.299.1, shared by the family):
+
+- **CHECK FOR UPDATES** in SETTINGS > ABOUT. It asks GitHub for PR7-A's releases on a background thread (PR7-A plays on
+  meanwhile) and says UP TO DATE, or "x.y.z IS READY" with the notes of every newer version and three choices:
+  - **UPDATE** downloads the Windows zip (a progress bar, with CANCEL), unpacks it, and starts a small helper that
+    waits for your DAW to close, then copies the new `Paragon PR7-A.vst3` over the old one. A plug-in can't replace
+    itself while the DAW has it loaded (Windows locks the file), so the box says "THE UPDATE INSTALLS WHEN YOU CLOSE
+    <your DAW>". Nothing restarts by itself. The next time PR7-A opens it says "UPDATED TO x.y.z" once.
+  - **DOWNLOAD ONLY** saves the zip in `Documents\Paragon\Paragon PR7-A\Updates`, to install by hand.
+  - **LATER** closes the box.
+- **If your VST3 folder needs admin rights** (`C:\Program Files\Common Files\VST3` usually does), PR7-A can't copy
+  itself there. It says so and opens the folder with the new version, so you can copy it in by hand with the DAW
+  closed. Windows asks for permission.
+- **A quiet check** when PR7-A's window opens, at most once a day. It only lights CHECK FOR UPDATES ("UPDATE READY")
+  and puts a dot on the SETTINGS tab; nothing pops up. **CHECK ONCE A DAY** beside the key turns it off. The setting
+  is saved on this computer, in PR7-A's settings file.
+- A download that fails, stops short or is cancelled is deleted. The helper writes what it did to `update log.txt`
+  in the Updates folder.
+
 ## 0.4.4
 
-**The GUITAR page is black again, not grey.** You were right that it looked greyer than PR7-D, so I measured both.
+PR7-I 0.7.7:
 
-- **What was wrong:** the floor and the body in the guitar picture sat at a brightness of about 27 out of 255. The same parts of PR7-D's drum kit picture sit at about 5. The glowing parts matched; only the blacks had come out dark grey.
-- **Why:** the lights in the guitar's 3D scene were about five times brighter than they needed to be, and the light that gives the body its gloss was also lighting the floor.
-- **Now** the lights are at a fifth of what they were, and the gloss light only touches the guitar. The floor is black (about 1, the kit's is 3), and the body keeps a faint gloss (about 24, a kit drum shell is about 30). The neon edges, frets, strings and grid are unchanged.
+- **A guitar folder loads however its zips were unzipped.** Windows' "Extract All" puts each zip into a new folder
+  named after it, so a guitar sent in parts landed one folder too deep, and choosing the folder above loaded nothing.
+  PR7-A now looks up to three folders down for `Sustain`, `Mute`, `Release` and `FretNoise` and joins the pieces. If
+  the same take is in two places, the one nearest the top wins. Choosing the `Sustain` folder itself also works.
 
 ## 0.4.3
 
-**Notes land on time.** Your A/B render showed PR7-I's picks landing about 15 ms after your guitar instrument's. This fixes it.
+PR7-I 0.7.3 to 0.7.6 (the engine is shared; PR7-A's body and look are unchanged):
 
-- **What your two renders showed:** I lined up the same chug riff from both plugins. The pitches, levels, decay and tone match closely, within about 1 dB in every frequency band. But PR7-I's picks came 15 ms later by one measure and 22 ms later by another.
-- **Why:** when PR7-I imports a take, it keeps 30 ms of sound from before the pick, and it used to play every take from the very start of that. So each pick landed 30 ms after its note-on, where your guitar instrument's land about 15 ms after.
-- **Now** each note starts 15 ms into that lead-in, with a 1 ms fade so there's no click, and the pick lands 15 ms after the note-on. On 16ths at 120 BPM, 15 ms is an eighth of the gap between notes, so tight riffs should sit noticeably closer to the drums.
-- **What can't be checked here:** whether it feels tighter to you. Tested to the sample with made-up takes.
+- **Picks land when the reference's do** (5.4 ms after the note-on, whatever how each take was cut): palm mutes and
+  power chords had landed up to 17 ms late. **Never the same recording twice running on a string.** **RELEASE 40 ms**
+  by default (was 80, the reference's damping), and the release noises follow how long a note was held.
+- **The sustain v2 lists:** each note's 2 downs, then its 2 ups, so the render keeps both takes of every stroke (the
+  first lists alternated strokes and left one). Render them through Rogue and import them as before.
+- **Unpitched release noises on every note let go 51 ms to 1.17 s after it started**, as the reference's settings
+  say; the unpitched list's render now imports (it had been refused). SCRAPES is 100% by default.
+- **Short notes ring on about 0.15 s after the note-off, then stop**; longer notes damp at once (as the reference).
+- **Up to 8 different sustains a stroke load from a guitar folder** (only 2 before), for folders converted from
+  another sample library: the right-hand guitar sent for PR7-A has 3 a stroke. Your rendered folders play as before.
+
+Older projects and presets keep their own RELEASE and SCRAPES; only ones still at the old defaults (80 ms, 12%) move
+to the new ones.
 
 ## 0.4.2
 
-**Repeated palm mutes no longer machine-gun.** On a chug, the same palm-mute take kept coming back several times in a row. That was a bug, and this fixes it.
+**A new body, and the guitar a little smaller so more of it shows.**
 
-- **What was wrong:** your palm-mute import kept only the different takes. That's about 3 or 4 per stroke on most notes; the rest were exact copies and left out. But PR7-I still counted through all 8 take slots, and an empty slot fell back to the first take. So eight chugs on one note played take 1, 2, 3, then take 1 five times running.
-- **Now** PR7-I steps through only the takes a note actually has, in turn: 1, 2, 3, 1, 2, 3. That's the same in-turn order you liked in 0.2.0, just without the empty slots. Sustain sounds exactly as before, because both of its takes are always there.
-- **NOW PLAYING** counts the takes that are there ("take 2 of 3"), not the 8 slots.
-- **What can't be checked here:** how much closer this gets your chugs to your guitar instrument. Tested with made-up takes only.
+- **The body is new**: traced off the 7-string you picked, with its long pointed upper horn, the short hooked lower horn
+  and the angular back end, so PR7-A no longer looks like a bass beside PR7-I. Only the outline is used, no maker's name
+  or logo; PR7-A stays headless.
+- **Sharp horn tips**: the trace keeps the points (the strap button and jack are cut off along the edge instead of
+  rounding every corner), smoothed just 1.5 mm.
+- **85% size** (you chose it from the mock-ups): more of the body shows beside the neck. The nut stays where it was; the
+  frets sit a little closer together than in PR7-I, and notes still light on the right ones.
 
 ## 0.4.1
 
-**A fix for the tabs.** Clicking a tab could leave the page you came from lit as well, as in your screenshot where GUITAR and RENDERS were both lit on the RENDERS page.
+PR7-I 0.7.1's changes.
 
-- **Why:** when you click a tab, the old tab is switched off, and the plugin counted that as a click on the old tab too. So it briefly went back to the old page, and that tab stayed lit next to the new one. It's been there since the first tabs.
-- **Now** only the tab you clicked lights up, and a test checks every switch between the four tabs.
+- **Power chords now go on the forced string.** With a force-string keyswitch held on the low A, an E5 (the E key with
+  power chords on) was played on the open E string instead of at the 7th fret of the low A. A power chord is one key, so
+  now its root goes on the forced string and the fifth and octave are fretted from there, as on the reference. Ordinary
+  chords are unchanged.
+- **The A/B suite** (`tools/ab-suite`): one 6-minute MIDI file to render through the reference guitar (Rogue for PR7-A)
+  and through PR7-A, then compared section by section to find what still differs.
 
 ## 0.4.0
 
-**The new GUITAR page.** The guitar fills the window in the same Tron look as PR7-D's drums, laid out the way your guitar instrument's main page works, mirrored: headstock on the right, heaviest string on top. Every note lights up on its string and fret as you play.
+PR7-I 0.7.0's changes: **two finishes for the rack, OBSIDIAN and AURORA**, your choice, as the other PR7s have them.
+SETTINGS > FINISH has the two buttons.
 
-- **The guitar:** our own 3D model, rendered the same way as PR7-D's drum kit. The body is traced from your RG photo (no name or logo on it), gloss black with a neon edge that runs pink on top to orange underneath. The fretboard has glowing frets and inlays, and the strings glow in their colours. Only the horns and the top of the body show, as on your guitar instrument's page.
-- **On the neck:** sustained notes are solid dots and palm mutes are rings, and each string lights up from the note to the bridge. The hand's reach is a lit window with a bracket underneath (HAND 1–4 · AUTO). A forced string glows along its length. **Drag the capo** along the neck from the nut, and double-click it to take it off.
-- **New controls** (each is our own version of what your guitar instrument has):
-  - **CAPO:** nothing plays below it, and its fret rings like an open string.
-  - **HAND SPAN:** how many frets the hand reaches. Auto keeps 4, or 5 in polyphonic mode.
-  - **HAND RESET:** how long the hand waits, with nothing held, before going back down the neck. It was a fixed second before.
-  - **MONO:** one note at a time.
-  - **ECONOMY picking:** alternate picking, except that crossing to the next string in the direction the pick is already moving keeps the same stroke.
-  - **PERFORMANCE:** Rhythm, Lead (mono) or Chords (polyphonic) sets the fretting controls in one go. The menu shows Custom once you change them.
-  - **POLY WINDOW:** notes played that close together are fretted as one chord. It delays the guitar by the same amount, and your DAW makes up for that, so notes still land on time.
-  - **BITE:** brighter, with less low-mid.
-  - **ATTACK:** the first few milliseconds of each note louder, more so the harder you play. It boosts the take's own pick sound; it isn't a separate pick noise.
-- **NOW PLAYING:** shows what the last note did: sustain, palm mute or power chord, how muted it was, down or up stroke, which take, the note, its velocity, string and fret.
-- **DOUBLE TRACKING** has its place on the page but comes in a later release.
-- **The render lists and imports** moved to their own **RENDERS** tab.
-- **Presets** saved before 0.4.0 load with the new controls at their defaults, so they sound the same.
-- **What can't be checked here:** how ATTACK and BITE sound on your real renders, and how the page feels in use. Everything was tested with made-up tones, plus a check that every coloured pixel of the page stays in the family's colours.
+- **OBSIDIAN** is the pearl black rack you've had since 0.2.0, and the default. Every page looks the same as 0.3.4's
+  (apart from the grain fix below, and the new FINISH card on SETTINGS).
+- **AURORA** is a pearl white rack. It's drawn **10% less bright than full white** (pure white becomes 230 out of 255),
+  the same softer white the other PR7s settled on, so it doesn't glare against the dark guitar page. The lettering,
+  the keys and knobs, their neon rings and the orange screens keep their own colours.
+- On both, the keys and knobs are black in neon pink-to-orange rings.
+- **What happens to an old setting:** PR7-A had three finishes in its settings file but no button to choose one, and
+  the rack was always pearl black. If that file says Pearl White, Pearl Black, or nothing at all, PR7-A opens in
+  Obsidian. If it says White + Neon, it opens in Aurora. The choice is saved on this computer, so every PR7-A you open
+  uses it (PR7-A keeps its own setting, apart from PR7-I's).
+- **One change from before:** until now the rack stayed pearl black whatever the finish was. It now follows your
+  choice. If you prefer it always black, stay on Obsidian (nothing changes) and tell me.
+- Also fixed: unless a finish had been saved (and there was no button to save one), the black rack's fine pearl grain
+  was the white finish's speckle. It's now always the one for the finish shown. The difference is tiny (a couple of
+  brightness steps out of 255 on the grain), but it's why the rack can look very slightly different from 0.3.4.
+- The sound, your presets and your imported takes are unchanged.
+
+## 0.3.4
+
+PR7-I 0.6.4's change.
+
+- When it imports a render, PR7-A leaves out takes that are copies of one it already has. It counted two takes as copies
+  when they were **99% alike**; now it takes **99.9%**. On PR7-I's Jupiter imports the thin strings kept far fewer
+  different palm mutes than the thick ones, and the reference's most alike *different* takes measured 98.8%, right under
+  the old line: some real, different takes were likely being thrown away. Real copies (100% alike) are still left out.
+- Import your Rogue renders with this version or later, so they keep every different take.
+
+## 0.3.3
+
+PR7-I 0.6.3's changes, with PR7-A's own body.
+
+- **The full-size guitar is back**, as it was in 0.1: the neck across the whole window, the headless body's long horns
+  big beside it.
+- **HIDE RACK** (bottom right of the GUITAR page): slides the rack away so the whole guitar shows; **SHOW RACK** brings it
+  back when you want to change a setting. The button sits where the rack never covers it.
+- PR7-A **remembers the rack hidden or shown with your project**. Presets don't change it, and projects saved before this
+  version open with the rack shown.
+
+## 0.3.2
+
+**As PR7-I 0.6.2: new palm-mute lists ("v2") that capture more different palm mutes, and re-imports that clear old takes.**
+
+- **The v2 lists** play each note's 8 down strokes in a row, then its 8 ups. The first lists alternated down, up, and your guitar instrument only rotates through about 4 palm mutes per stroke when strokes alternate; when a stroke repeats it plays them all. They're named "PR7-A Mute v2 - String 7 (low A)" and so on, about 53 minutes per string, the same settings as before. Renders of the first palm-mute lists won't import correctly: render the v2 lists through Rogue.
+- **Re-importing a string now clears its old takes first**, so earlier ones can't stay behind and play as if they were new.
+- Sustain lists, the sound and your presets are unchanged.
+
+## 0.3.1
+
+**As PR7-I 0.6.1: the palm-mute rows say what's really there, and a palm mute check for the thin strings.**
+
+- **The rows no longer say "N of 2000 takes".** Each palm-mute list renders 8 takes of every stroke, more than your guitar instrument has, and the importer leaves out exact copies. The rows now say, for example, "494 different takes (the other 1506 notes rendered were copies of these, left out)". Everything imported was loading all along.
+- **The palm mute check** (`PR7-A Palm Mute Check.mid`, about 4.3 minutes): five palm-muted notes from the high E down to the low A, 16 downs and 16 ups each, to show how many different palm mutes Rogue has on the thin strings.
+- Nothing about the sound changed.
 
 ## 0.3.0
 
-**Palm mute.** Import your palm-mute renders and play them the way your own map works: C-1 at velocities 1-59 plays palm mute, 60-119 plays sustain.
+**The noises, as PR7-I 0.6.0: release noises, scrapes and fret noise, from your guitar instrument.** Everything works exactly as in PR7-I's new version, with PR7-A's own list names.
 
-- **Importing palm mutes.** RENDERS on the GUITAR page now has **SUSTAIN** and **PALM MUTE**. Choose PALM MUTE, then drop each string's palm-mute WAV on its row. Each string's list has 2,000 notes: every fret, Jupiter's five degrees of muting, and eight takes each of a down and an up stroke. Copies of the same take are left out (Jupiter has 6 different up strokes), and the row says how many.
-- **Velocity sets how muted the note is**, as in your guitar instrument. Velocity picks one of the five degrees, from very muted to half muted.
-- **KEY MAP** (under THE GUITAR):
-  - **Split** (the default, your own map): C-1 plays palm mute at 1-59 and sustain at 60-119. Each zone is spread over its whole range, the way your SCALING setting does, so 1-59 reaches all five degrees of muting and 60-119 all three sustain dynamics. Velocities 120-127 play the hardest sustain, because rake and pinch harmonics aren't rendered yet. C#-1 does the same as power chords.
-  - **Factory:** C-1 sustain, C#-1 palm mute, D#-1 and E-1 power chords.
-- **Power chords** (C#-1 in your map) play the root, the fifth and the octave as three strings fretted together, so D5 is a barre. This is our stand-in until power chords are rendered.
-- **Palm mutes in turn.** Each stroke's palm-mute takes play in turn, just as sustain's do: down 1, up 1, through to down 8, up 8.
-- **The fretboard** shows palm-muted notes as rings and sustained notes as solid dots.
-- **Until a string's palm mutes are imported,** its palm-muted notes play the softest sustain takes instead.
-- **SETTINGS** lists the keyswitches for both maps. SAVE ALL LISTS saves the palm-mute lists too.
-- **What can't be checked here:** how your real palm mutes sound in PR7-I. Everything was tested with made-up tones; the first listen is yours. The Tron-look GUITAR page comes next, after you approve a mock-up.
-
-## 0.2.2
-
-**0.2.0's sound back: the takes in turn again.** You heard 0.2.1 as all machine gun and 0.2.0 as far better. You were right, and this explains why and puts it back.
-
-- **Why 0.2.1 machine-gunned.** Your guitar instrument has two takes of each stroke. 0.2.0 plays them in turn: down 1, up 1, down 2, up 2. That's the widest spacing two takes allow, so the same recording comes back no sooner than every fourth note. 0.2.1 picked them at random instead, and a coin toss between two often gives the same take every other note. Its rule against repeats compared each note with the last note on the string, which with alternate picking is always the other stroke, so it never did anything.
-- **The takes in turn again**, exactly as 0.2.0 played them. A test now holds that order, so it can't change unnoticed.
-- **A released note rings out under the next one again**, as in 0.2.0. 0.2.1 cut it short when the string was picked again.
-- **VARIATION is off (0%) by default**, which gives you exactly 0.2.0's sound. Projects and presets saved with 0.2.1 load with it off too, because 0.2.1's 50% was never something you chose.
-- **VARIATION is now an experiment to judge by ear.** Turned up, it now and then swaps the in-turn take for a neighbouring dynamic's take (turned to the note's level) or a neighbouring fret's take (a semitone away, played at the note's pitch). It never repeats the take that stroke played last on that string. It also makes each note a touch different in timing, level and tuning. If it doesn't help, leave it at 0.
-- Still in from 0.2.1: imports leave out takes that are copies of other takes.
-
-## 0.2.1
-
-**Ready for your renders: more variety from the two takes per stroke, and imports that leave out copies.** Your guitar instrument turned out to have two different sustain takes per stroke (the round-robin check you rendered), so PR7-I now makes the most of them.
-
-- **No pattern on repeated notes.** Each stroke picks one of its takes at random, never the one that just played on that string. In 0.2.0 they went round in a fixed order.
-- **Borrowing.** A note can also use its neighbouring dynamic's takes, turned to its own level, and the neighbouring frets' takes, shifted a semitone to its pitch. This is the same idea as your instrument's own "anti-repetition". A chugged note now draws on up to ten recordings per stroke instead of two, with its own takes still the most likely.
-- **VARIATION** (new, on SOUND, 50% by default): each note comes out a touch different, as no two picks are. Up to 3 ms later into its take, up to half a dB louder or quieter, a few cents sharp or flat. Fully down gives you the takes exactly as recorded, with no borrowing.
-- **Re-picking a string stops it completely.** In 0.2.0, a note released and picked again straight away could overlap its own fade-out, which a single string can't do.
-- **Imports leave out copies.** When two takes of the same note, dynamic and stroke are the same recording (an instrument with fewer takes than the list asks for), the copy isn't saved, and the row says how many were left out.
-- **What can't be checked here:** how the borrowed takes blend in by ear. If anything sounds off, turn VARIATION down.
+- **Releases:** on every note-off of a sustained note, the finger leaving the string at that note's pitch. A touch louder for harder notes; full for notes held up to a second, fading after, gone at 2 seconds; none for palm mutes.
+- **Power chords** get their own release, one per chord (each string's own if those aren't imported yet).
+- **Scrapes:** now and then an unpitched scrape is mixed in, about 1 release in 8, never twice in a row.
+- **Fret noise on F#0**, its recordings in turn, velocity setting how loud.
+- **The rack's new NOISES page:** RELEASE NOISE, SCRAPES and FRET NOISE, and a screen of what's imported. They're on by default at their rendered level.
+- **RENDERS has a NOISES tab** with a row per noise list (PR7-A's own: "PR7-A Release - String 7 (low A)" and so on). Render them through Rogue the way PR7-I's go through Jupiter, then import each into PR7-A's guitar folder. The importer refuses renders made the wrong way, or dropped on the wrong string's row.
+- **What's a guess:** where between 1 and 2 seconds of holding the releases stop. How it sounds next to the original is for your ears.
 
 ## 0.2.0
 
-**PR7-I plays a guitar now: your renders from your guitar instrument, on the strings and frets a player would use.** The drums are gone. This is the first half of the playing engine (sustain); palm mute and the Tron-look guitar page come in 0.3.0.
+**The GUITAR page rebuilt, as PR7-I 0.5.0: a family rack unit across the top, a smaller guitar.** Everything is the same as PR7-I's new page except the guitar's shape.
 
-- **Render lists.** On the new GUITAR page, each of the seven strings has a MIDI file to render through your guitar instrument. Click MIDI to save it, drag it straight onto a track, or use SAVE ALL LISTS. Each file holds every fret from open to the 24th, at three dynamics, with two takes each of a down and an up stroke: 300 notes and about 28 minutes per string. The files set your instrument's own keyswitches themselves (force string, sustain, picking direction, legato off), so you just load one and bounce it.
-- **Importing a render.** Drop the bounced WAV on its string's row (or click IMPORT...). PR7-I finds where your DAW actually started the notes, cuts every take at its pick, checks each one's pitch, and saves them in the guitar's folder.
-  - It refuses a file that's clearly wrong: another string's render, one that stopped early, or silence. In those cases nothing is saved, and the row says what's wrong.
-  - The guitar's folder can be anywhere (CHOOSE FOLDER...). The takes stay on your computer; none ship with the plugin.
-- **The playing engine.**
-  - Each note goes on the string and fret a player would choose. A virtual hand stays where you're playing, open strings are used low on the neck, and a string already ringing is avoided. A chord's lowest note moves the hand first, so drop A's D5 is a one-finger barre at the 5th fret.
-  - One note per string: a new note on a ringing string stops it, as re-picking does. Releasing a note damps its string over RELEASE, and other strings ring on.
-  - Picking alternates down and up, and each stroke cycles its two takes, so the same take never plays twice in a row.
-  - Velocity picks the dynamic, and VEL > VOL sets how much it changes the level within that dynamic.
-- **Controls:** FRETTING MODE (Natural or Polyphonic), PICKING MODE (Alternate, Down, Up), FORCE STRING, HAND POSITION (Auto or a fret), TRANSPOSE, VEL > VOL, RELEASE, TONE, and the preset's LEVEL.
-- **Your instrument's default keyswitches work the same way here:** force string C-2 to F#-2 (G-2: off), hand position A#-2 (by velocity, B-2: Auto), sustain C-1, picking C7 / C#7 / D7. SETTINGS lists them in your note-name style.
-- **The fretboard** along the bottom of the window lights each note on its string and fret, shades the hand's reach, and highlights a forced string. Each string has its colour from PR7-D's Tron kit: pink on the low A, through red, to orange on the high E. It's a plain first version; 0.3.0 gives it the full Tron look.
-- **Gaps are filled.** Until every string is imported, missing notes are played by the nearest takes, shifted to the right pitch, so you can try it after rendering a single string.
-- **Removed:** the drum kit and the DRUMS page, the mixer, and the whole effects rack. PR7-G after PR7-I does the amp and effects, as you do now.
-- **New presets:** Init, Tight Rhythm, Chords, Lead Up The Neck, Down Picked. These are ways of playing; the sound itself comes from your renders.
-- **What can't be checked here:** how it sounds with your real renders. Everything was tested with made-up tones at the right pitches, so the first listen is yours.
+- **The rack.** All of the page's controls now sit on one rack unit across the top, built from the same parts as PR7-G's units: the black pearl chassis with the red glow, the PARAGON PR7-A badge, stamped lettering, orange LED screens, big knobs with their values on small screens, and small keys with neon stripes.
+- **Two pages**, switched by the PAGE keys under the badge:
+  - **PLAYING:** TONE, BITE, ATTACK, TRANSPOSE, VEL > VOL, RELEASE, POLY WINDOW and VARIATION.
+  - **FRETTING:** PICKING MODE, FRETTING MODE and PERFORMANCE; FORCE STRING and HAND POSITION; CAPO, HAND SPAN, HAND RESET and MONO (drag up or down to change one, click MONO, double-click for the default).
+- **On both pages:** the screen (the key map, what's latched with its keyswitch, and the last note), the KEY MAP and VARIATION keys, and OUTPUT (an LED meter, LEVEL, OUTPUT; the status light goes out while bypassed).
+- **NOW PLAYING is gone.** The rack's screen shows the same things.
+- **The headless guitar is a third smaller and lower**, re-rendered with the camera pulled back so the grid floor still fills the window. More of the body and the string clamp past the nut now show. It has no headstock, so PR7-I's new headstock and its PARAGON lettering aren't on this one.
+- **Nothing about the sound changed.** Presets, projects and imported renders work as before.
+
+## 0.1.2
+
+**Smoother body edges** (as PR7-I 0.4.7). The headless body's outline is one smooth curve now: the long horn sweeps without little corners, the tips round off as a real body's do, and the straight runs are straight.
+
+- **Why it wasn't smooth:** the trace was about 100 short straight lines, with some raggedness from the photo. It's now resampled and gently smoothed when the guitar is built.
+
+## 0.1.1
+
+**A clean join where the body meets the neck** (as PR7-I 0.4.6). The body's glowing edge met the neck at a slant; now the long horn curves straight down onto the neck at the 17th fret, and the edge runs parallel to the fretboard.
+
+- **Why it slanted:** the trace followed the neck in your photo, which leans slightly and has fanned frets. So beside our straight neck, the body's edge ran at a shallow angle over several frets.
+- **Now** along the neck, the body follows our own neck's edge, tucked just under the fretboard.
 
 ## 0.1.0
 
-**PR7-I's first version: its own plugin, made from PR7-D's code.** This is the starting point for the guitar
-instrument, not a guitar yet: until the guitar engine arrives (the next stage), it still plays PR7-D's drum kit.
+**Paragon PR7-A: your second guitar instrument.** Everything works exactly as PR7-I 0.4.4 does: the same page,
+controls, engine, render lists and importing. Only the guitar is different, so the two don't look like the same
+plugin.
 
-- **Its own plugin.** It's called Paragon PR7-I, with its own plugin ID, so it installs beside PR7-D and every other
-  sibling without replacing any of them. It keeps its presets in its own folder ("Paragon PR7-I") and its own
-  settings, so nothing mixes with PR7-D's.
-- **Its own logo.** The header reads PR7-I. The I is built from the P's own parts, a thick stem with a bar at the top
-  and bottom, so it doesn't read as a 1 next to the slanted 7.
-- **The groove player is gone.** The GROOVES tab, with tap-to-find and riff match, belonged to the drums. Five tabs
-  are left: DRUMS, MIXER, FX, PRESETS and SETTINGS.
-- **The song track is gone**, along with the song creator, the grid editor, edit play style and bounce. The strip
-  along the bottom of the window is empty for now. It's kept for the guitar's note view, which will show the string
-  and fret each note plays on. The on-screen keyboard stays off, as you asked in PR7-D.
-- **Still there until the guitar engine replaces them:** the DRUMS page (kit, kit view, drum sequencer, drum
-  machine), the MIXER and the effects. They're the only sound source for now, and they hold the parts the guitar will
-  reuse: the sample engine (velocity layers, round-robins, streaming from disk), MIDI handling and velocity curves,
-  and IMPORT A RENDER.
-- **Use PR7-G for the amp.** PR7-I will put out a clean DI guitar; put PR7-G after it for amps, cabinets and pedals.
+- **The guitar:** a headless 7-string, traced from your photo with no maker's name or logo, in the same Tron look:
+  gloss black with a neon edge, its long swept horn reaching up over the high frets, and a string clamp where a
+  headstock would be.
+- **Its own plugin:** it's called Paragon PR7-A, with its own plugin code, so it installs beside PR7-I. It has its own
+  logo ("PR7-A"), presets folder, settings and guitar folder.
+- **Its own takes:** the render lists are named "PR7-A ...". Render them through the guitar you want here (your
+  other guitar instrument) and import them on the RENDERS page, as in PR7-I.
+- **Readable over the guitar:** this body's long horn runs right through the knob row, so every floating control now
+  sits on a soft dark backing. The guitar shows through, but its glowing edge can't cut across a label. PR7-I gets the
+  same, so the two pages stay identical.
+- **What's carried over:** everything up to PR7-I 0.4.4, including palm mutes, round-robins in turn, notes landing
+  on time and the darker page.

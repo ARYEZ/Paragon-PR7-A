@@ -6,6 +6,9 @@
 #include "Parameters.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "ui/Finish.h"
+#include "ui/ParagonLookAndFeel.h"
+#include "ui/PedalBody.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -15,7 +18,7 @@ namespace
 {
     juce::File temp (const juce::String& name)
     {
-        auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("PR7-I plugin tests").getChildFile (name);
+        auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("PR7-A plugin tests").getChildFile (name);
         f.deleteRecursively();
         f.createDirectory();
         return f;
@@ -25,8 +28,8 @@ namespace
     struct Plugin
     {
         ParagonX1AudioProcessor p;
-        juce::File folder = temp ("Plugin");
-        Plugin()
+        juce::File folder;
+        explicit Plugin (const juce::String& name = "Plugin") : folder (temp (name))   // (0.7.5: two at once need two folders)
         {
             p.useRigFolder (folder.getChildFile ("Rigs"));
             p.setPlayConfigDetails (0, 2, sampleRate, blockSize);
@@ -104,7 +107,7 @@ namespace
     }
 }
 
-TEST_CASE ("PR7-I is an instrument: no audio in, MIDI in, one output (mono or stereo)", "[plugin]")
+TEST_CASE ("PR7-A is an instrument: no audio in, MIDI in, one output (mono or stereo)", "[plugin]")
 {
     ParagonX1AudioProcessor p;
     CHECK (p.acceptsMidi());
@@ -119,7 +122,7 @@ TEST_CASE ("PR7-I is an instrument: no audio in, MIDI in, one output (mono or st
     CHECK (p.checkBusesLayoutSupported (stereo));
     CHECK (p.checkBusesLayoutSupported (mono));
     CHECK_FALSE (p.checkBusesLayoutSupported (withInput));
-    CHECK (juce::String (JucePlugin_Name) == "Paragon PR7-I");
+    CHECK (juce::String (JucePlugin_Name) == "Paragon PR7-A");
 }
 
 TEST_CASE ("THE PLUGIN: a render imported, the guitar folder loaded, notes played on their strings; OUTPUT, TONE, BYPASS", "[plugin]")
@@ -205,7 +208,7 @@ TEST_CASE ("THE PLUGIN: the project keeps the guitar's folder, settings, preset 
 TEST_CASE ("PRESETS: their own folder; ways of playing; saved, loaded, stepped; undo", "[plugin][rigs]")
 {
     Plugin t;
-    CHECK (RigLibrary().getFolder().getParentDirectory().getFileName() == "Paragon PR7-I");
+    CHECK (RigLibrary().getFolder().getParentDirectory().getFileName() == "Paragon PR7-A");
     auto& library = t.p.getRigLibrary();
     juce::StringArray names;
     for (const auto& e : library.getEntries())
@@ -326,7 +329,7 @@ TEST_CASE ("THE WINDOW: GUITAR, RENDERS, PRESETS and SETTINGS tabs; the GUITAR p
     CHECK (view->getGuitarView().isVisible());
 
     // The rows of RENDERS: each string's, what's there for it.
-    CHECK (view->getRendersPage().getRow (0).getStatus() == "25 of 300 takes");
+    CHECK (view->getRendersPage().getRow (0).getStatus().startsWith ("25 different takes (the other 275"));   // (0.6.1: what's there, not "of 300")
     view->getRendersPage().refresh();
     CHECK (view->getRendersPage().getGuitarStatus().contains ("175 takes"));
 
@@ -396,6 +399,20 @@ TEST_CASE ("0.2.2: VARIATION off by default, and in projects and presets saved b
     rigXml->setAttribute ("parameterVersion", 1);
     CHECK (Rig::fromXml (*rigXml)->parameters.at (ParamIDs::variation) == 0.0f);
     CHECK (Rig::fromXml (*rig.toXml())->parameters.at (ParamIDs::variation) == 0.5f);
+
+    // 0.7.4: a preset saved before it with RELEASE and SCRAPES at the old defaults (80 ms, 12%) gets the new ones (40 ms,
+    // 100%); a value set by hand stays.
+    Rig oldRig;
+    oldRig.parameters[ParamIDs::release] = 0.08f;
+    oldRig.parameters[ParamIDs::scrapes] = 0.12f;
+    auto oldRigXml = oldRig.toXml();
+    oldRigXml->setAttribute ("parameterVersion", 2);
+    CHECK_THAT (Rig::fromXml (*oldRigXml)->parameters.at (ParamIDs::release), Catch::Matchers::WithinAbs (0.04, 1e-6));
+    CHECK_THAT (Rig::fromXml (*oldRigXml)->parameters.at (ParamIDs::scrapes), Catch::Matchers::WithinAbs (1.0, 1e-6));
+    oldRig.parameters[ParamIDs::release] = 0.02f;
+    oldRigXml = oldRig.toXml();
+    oldRigXml->setAttribute ("parameterVersion", 2);
+    CHECK_THAT (Rig::fromXml (*oldRigXml)->parameters.at (ParamIDs::release), Catch::Matchers::WithinAbs (0.02, 1e-6));
 }
 
 TEST_CASE ("PALM MUTE 0.3.0: a palm-mute render imported into Mute; played palm-muted by the owner's split map; KEY MAP", "[plugin]")
@@ -432,6 +449,103 @@ TEST_CASE ("PALM MUTE 0.3.0: a palm-mute render imported into Mute; played palm-
     CHECK (page.getRow (1).getStatus() == "Not imported");
     page.showArticulation (Articulation::sustain);
     CHECK (page.getRow (0).getStatus() == "Not imported");
+}
+
+TEST_CASE ("THE NOISES 0.6.0: a release render imported from its NOISES row, played at note-offs; RELEASE NOISE; the rack's NOISES page", "[plugin]")
+{
+    Plugin t;
+    const auto guitarFolder = t.folder.getChildFile ("Noises");
+    t.p.setGuitarFolder (guitarFolder);
+    REQUIRE (t.p.waitUntilIdle (10000));
+    t.p.startImport (fakeRenderFile (0, t.folder.getChildFile ("Low A.wav")), Articulation::sustain, 0);
+    REQUIRE (t.p.waitUntilIdle (120000));
+
+    // The low A's release list rendered (the notes' Volume down): from each note-off a short decaying tone at the
+    // note's pitch (as the owner's noise check measured them), 8 kHz.
+    const auto writeRender = [&t] (int string, const juce::String& name)
+    {
+        constexpr double rate = 8000.0;
+        using namespace guitar::noises;
+        std::vector<float> audio ((size_t) (lengthSeconds (List::pitchedRelease, string) * rate), 0.0f);
+        for (const auto& h : hits (List::pitchedRelease, string))
+            for (int i = 0; i < (int) (0.3 * rate); ++i)
+                audio[(size_t) (h.offSeconds * rate) + (size_t) i] += 0.05f * std::exp (-(float) i / (float) (0.08 * rate))
+                                                                      * (float) std::sin (juce::MathConstants<double>::twoPi * guitar::frequencyOf (h.note) * i / rate);
+        const auto file = t.folder.getChildFile (name);
+        juce::WavAudioFormat wav;
+        file.deleteFile();
+        std::unique_ptr<juce::OutputStream> stream (file.createOutputStream().release());
+        auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (1).withBitsPerSample (24));
+        const float* channels[] { audio.data() };
+        writer->writeFromFloatArrays (channels, 1, (int) audio.size());
+        return file;
+    };
+    const auto renderFile = writeRender (0, "Low A releases.wav");
+    // Dropped on the D string's row: its times line up (every string's list has the same), its pitches don't: refused.
+    t.p.startNoiseImport (renderFile, 3);
+    REQUIRE (t.p.waitUntilIdle (60000));
+    CHECK (t.p.getNoiseReport (3).contains ("aren't at the pitches"));
+    CHECK (t.p.getLibrary()->noiseCount (guitar::noises::List::pitchedRelease, 3) == 0);
+    t.p.startNoiseImport (renderFile, 0);
+    REQUIRE (t.p.waitUntilIdle (60000));
+    INFO (t.p.getNoiseReport (0));
+    CHECK (t.p.getNoiseReport (0).startsWith ("25 releases imported, 75 copies left out"));
+    CHECK (t.p.getLibrary()->noiseCount (guitar::noises::List::pitchedRelease, 0) == 25);
+    CHECK (guitarFolder.getChildFile ("Release/s0_f12_r0.wav").existsAsFile());
+
+    // Played: the low A held, then let go: its release at the note-off; none with RELEASE NOISE off. (0.7.5: a short
+    // note rings on 0.15 s after its note-off, so the release is measured as the difference between this plugin and a
+    // second one on the same folder with RELEASE NOISE off, played the same way: the notes cancel, the release is left.)
+    Plugin quiet ("Quiet plugin");
+    quiet.p.setGuitarFolder (guitarFolder);
+    REQUIRE (quiet.p.waitUntilIdle (60000));
+    quiet.p.setParameterNow (ParamIDs::releaseNoise, ParamRanges::noiseMinDb);
+    CHECK (quiet.p.getGuitarSettings().releaseNoise == 0.0f);
+    const auto played = [] (Plugin& x)
+    {
+        x.p.setParameterNow (ParamIDs::release, 0.01f);
+        x.play (1, { { 33, 100 } });
+        x.play (20);
+        auto out = x.play (40, { { 33, 0 } });
+        x.play (60);
+        return out;
+    };
+    const auto with = played (t), without = played (quiet);
+    std::vector<float> difference (with.size());
+    for (size_t i = 0; i < with.size(); ++i)
+        difference[i] = with[i] - without[i];
+    CHECK (levelAt (difference, 55.0, (size_t) (0.05 * sampleRate), (size_t) (0.15 * sampleRate)) > 0.004);   // (~0.012 rendered, through OUTPUT's -6 dB)
+    CHECK (rms (without, (size_t) (0.4 * sampleRate), without.size()) < 1.0e-4);   // and without it, silence once the ring is over
+
+    // The pages: RENDERS' NOISES row says what came in; the rack's NOISES page shows its three knobs and what's imported.
+    std::unique_ptr<juce::AudioProcessorEditor> editor (t.p.createEditor());
+    editor->setSize (1600, 900);
+    auto* view = dynamic_cast<MainView*> (editor->getChildComponent (0));
+    REQUIRE (view != nullptr);
+    auto& renders = view->getRendersPage();
+    renders.showNoises();
+    renders.refresh();
+    CHECK (renders.getNoiseRow (0).getStatus().startsWith ("25 releases imported"));
+    CHECK (renders.getNoiseRow (9).getStatus() == "Not imported");
+    checkLayout (renders, "renders (noises)");
+    auto& page = view->getGuitarView();
+    std::vector<ParamControl*> controls;
+    findAll (page, controls);
+    const auto control = [&controls] (const char* id) -> juce::Component*
+    {
+        for (auto* c : controls)
+            if (c->getParameterId() == id)
+                return c;
+        return nullptr;
+    };
+    REQUIRE (control (ParamIDs::releaseNoise) != nullptr);
+    CHECK_FALSE (control (ParamIDs::releaseNoise)->isVisible());
+    page.getRack().getPageKey (GuitarRack::Page::noises).onClick();
+    CHECK (control (ParamIDs::releaseNoise)->isVisible());
+    CHECK (control (ParamIDs::scrapes)->isVisible());
+    CHECK (control (ParamIDs::fretNoise)->isVisible());
+    CHECK_FALSE (control (ParamIDs::tone)->isVisible());
+    checkLayout (page, "guitar view (noises)");
 }
 
 TEST_CASE ("THE GUITAR PAGE 0.4.0: its controls; the capo dragged on the neck; PERFORMANCE; the family's colours only", "[ui]")
@@ -506,6 +620,107 @@ TEST_CASE ("THE GUITAR PAGE 0.4.0: its controls; the capo dragged on the neck; P
     CHECK (outside * 2000 <= coloured);
 }
 
+TEST_CASE ("THE RACK 0.5.0: the GUITAR page's controls on a rack unit with two pages; its screen; the family's colours", "[ui]")
+{
+    Plugin t;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (t.p.createEditor());
+    editor->setSize (1600, 900);
+    auto* view = dynamic_cast<MainView*> (editor->getChildComponent (0));
+    REQUIRE (view != nullptr);
+    auto& page = view->getGuitarView();
+    auto& rack = page.getRack();
+
+    std::vector<ParamControl*> controls;
+    findAll (rack, controls);
+    const auto control = [&controls] (const char* id) -> juce::Component*
+    {
+        for (auto* c : controls)
+            if (c->getParameterId() == id)
+                return c;
+        return nullptr;
+    };
+    // Every control on the rack (none left floating on the page), the rack across the top above the neck.
+    for (const auto* id : { ParamIDs::tone, ParamIDs::bite, ParamIDs::attack, ParamIDs::transpose, ParamIDs::velocityToVolume,
+                            ParamIDs::release, ParamIDs::polyWindow, ParamIDs::variation, ParamIDs::patchLevel, ParamIDs::outputGain,
+                            ParamIDs::pickMode, ParamIDs::fretMode, ParamIDs::forceString, ParamIDs::handPosition })
+    {
+        INFO (id);
+        REQUIRE (control (id) != nullptr);
+    }
+    CHECK (rack.getWidth() > 1500);
+    CHECK (rack.getBottom() < page.noteCentre (0, 12).y - 60.0f);
+    std::vector<GuitarView::ValueBox*> boxes;
+    findAll (rack, boxes);
+    CHECK (boxes.size() == 4);
+
+    // PLAYING first: its knobs shown, FRETTING's hidden; OUTPUT on both pages.
+    CHECK (rack.getPage() == GuitarRack::Page::playing);
+    CHECK (control (ParamIDs::tone)->isVisible());
+    CHECK_FALSE (control (ParamIDs::pickMode)->isVisible());
+    CHECK_FALSE (boxes[0]->isVisible());
+    CHECK (control (ParamIDs::outputGain)->isVisible());
+    CHECK (rack.getPageKey (GuitarRack::Page::playing).getToggleState());
+    checkLayout (page, "guitar view (playing)");
+
+    // The FRETTING key: the other page.
+    rack.getPageKey (GuitarRack::Page::fretting).onClick();   // (as clicked: triggerClick would wait for the message loop)
+    CHECK (rack.getPage() == GuitarRack::Page::fretting);
+    CHECK_FALSE (control (ParamIDs::tone)->isVisible());
+    CHECK (control (ParamIDs::pickMode)->isVisible());
+    CHECK (control (ParamIDs::forceString)->isVisible());
+    CHECK (boxes[0]->isVisible());
+    CHECK (control (ParamIDs::outputGain)->isVisible());
+    CHECK (rack.getPageKey (GuitarRack::Page::fretting).getToggleState());
+    CHECK_FALSE (rack.getPageKey (GuitarRack::Page::playing).getToggleState());
+    checkLayout (page, "guitar view (fretting)");
+
+    // 0.6.3: HIDE RACK, bottom right (never under the rack): the rack hidden, saved with the project, shown again.
+    auto& rackButton = page.getRackButton();
+    CHECK (rackButton.getButtonText() == "HIDE RACK");
+    CHECK_FALSE (rack.getBounds().intersects (rackButton.getBounds()));
+    rackButton.onClick();
+    CHECK_FALSE (rack.isVisible());
+    CHECK (rackButton.isVisible());
+    CHECK (rackButton.getButtonText() == "SHOW RACK");
+    CHECK (t.p.isRackHidden());
+    {
+        juce::MemoryBlock saved;
+        t.p.getStateInformation (saved);
+        rackButton.onClick();   // shown again...
+        CHECK (rack.isVisible());
+        CHECK_FALSE (t.p.isRackHidden());
+        t.p.setStateInformation (saved.getData(), (int) saved.getSize());   // ...and the project reopened: hidden, as saved
+        CHECK (t.p.isRackHidden());
+        page.refresh();
+        CHECK_FALSE (rack.isVisible());
+        rackButton.onClick();
+        CHECK (rack.isVisible());
+    }
+
+    // The screen: what's latched before anything is played.
+    page.refresh();
+    CHECK (rack.getScreen().articulation == "SUSTAIN");
+    CHECK (rack.getScreen().line1 == "PLAY A NOTE");
+
+    // The FRETTING page drawn in the family's colours too (the PLAYING page is checked by the 0.4.0 test).
+    const auto image = page.createComponentSnapshot (page.getLocalBounds(), true, 1.0f);
+    auto coloured = 0, outside = 0;
+    for (int y = 0; y < image.getHeight(); y += 3)
+        for (int x = 0; x < image.getWidth(); x += 3)
+        {
+            const auto c = image.getPixelAt (x, y);
+            if (c.getSaturation() < 0.25f || c.getBrightness() < 0.15f)
+                continue;
+            ++coloured;
+            const auto hue = c.getHue() * 360.0f;
+            if (hue > 44.0f && hue < 316.0f)
+                ++outside;
+        }
+    INFO (outside << " of " << coloured);
+    CHECK (coloured > 1000);
+    CHECK (outside * 2000 <= coloured);
+}
+
 TEST_CASE ("0.4.0: BITE (less low-mid, more top); POLY WINDOW reported as latency; old presets get the new controls' defaults", "[plugin]")
 {
     Plugin t;
@@ -576,4 +791,145 @@ TEST_CASE ("0.4.1: clicking a tab lights only that tab (the old page's stayed li
         for (int i = 0; i < 4; ++i)
             CHECK (tabs[(size_t) i]->getToggleState() == (i == to));
     }
+}
+
+TEST_CASE ("0.7.0: OBSIDIAN and AURORA; SETTINGS offers only those two; the rack follows the finish", "[ui]")
+{
+    // The saved numbers stay: Pearl Black (1) is Obsidian, Pearl White + Neon (2) Aurora; 0, the retired Pearl White,
+    // is only read from an old settings file (and opens as Obsidian).
+    CHECK ((int) Finish::Type::obsidian == 1);
+    CHECK ((int) Finish::Type::aurora == 2);
+
+    Plugin t;
+    Finish::set (Finish::Type::obsidian, false);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (t.p.createEditor());
+    editor->setSize (1600, 900);
+    auto* view = dynamic_cast<MainView*> (editor->getChildComponent (0));
+    REQUIRE (view != nullptr);
+
+    // SETTINGS > FINISH: two buttons, OBSIDIAN and AURORA; clicking one sets the finish.
+    std::vector<juce::TextButton*> buttons;
+    findAll (view->getSettingsPage(), buttons);
+    juce::StringArray finishes;
+    juce::TextButton* auroraButton = nullptr;
+    juce::TextButton* obsidianButton = nullptr;
+    for (auto* b : buttons)
+    {
+        const auto text = b->getButtonText();
+        if (text == "OBSIDIAN" || text == "AURORA" || text.containsIgnoreCase ("PEARL") || text.containsIgnoreCase ("NEON"))
+            finishes.add (text);
+        if (text == "AURORA") auroraButton = b;
+        if (text == "OBSIDIAN") obsidianButton = b;
+    }
+    CHECK (finishes.joinIntoString (",") == "OBSIDIAN,AURORA");
+    REQUIRE (auroraButton != nullptr);
+    REQUIRE (obsidianButton != nullptr);
+
+    // The rack in each: its knobs' names in the finish's ink, its face dark on Obsidian and light on Aurora.
+    auto& page = view->getGuitarView();
+    auto& rack = page.getRack();
+    const auto toneLabelColour = [&rack]
+    {
+        std::vector<juce::Label*> labels;
+        findAll (rack, labels);
+        for (auto* l : labels)
+            if (l->getText() == "TONE")
+                return l->findColour (juce::Label::textColourId);
+        return juce::Colour();
+    };
+    const auto faceBrightness = [&rack]
+    {
+        const auto image = rack.createComponentSnapshot (rack.getLocalBounds(), true, 1.0f);
+        double sum = 0.0;
+        int n = 0;
+        for (int y = image.getHeight() / 4; y < image.getHeight() * 3 / 4; y += 2)
+            for (int x = 20; x < 180; x += 2)   // the badge column's pearl, beside the lettering
+            {
+                sum += image.getPixelAt (x, y).getBrightness();
+                ++n;
+            }
+        return sum / n;
+    };
+    CHECK (toneLabelColour() == Finish::ink());
+    const auto dark = faceBrightness();
+
+    auroraButton->onClick();   // (as clicked)
+    CHECK (Finish::get() == Finish::Type::aurora);
+    CHECK (toneLabelColour() == Finish::ink());
+    CHECK (toneLabelColour() == ParagonColours::ink);   // dark lettering on the white pearl
+    const auto light = faceBrightness();
+    INFO ("obsidian " << dark << ", aurora " << light);
+    CHECK (dark < 0.25);
+    CHECK (light > 0.7);
+    CHECK (light < 0.92);   // 10% less bright than full white
+
+    // AURORA's GUITAR page in the family's colours too (pearl white counts: it's one of them).
+    {
+        const auto image = page.createComponentSnapshot (page.getLocalBounds(), true, 1.0f);
+        auto coloured = 0, outside = 0;
+        for (int y = 0; y < image.getHeight(); y += 3)
+            for (int x = 0; x < image.getWidth(); x += 3)
+            {
+                const auto c = image.getPixelAt (x, y);
+                if (c.getSaturation() < 0.25f || c.getBrightness() < 0.15f)
+                    continue;
+                ++coloured;
+                const auto hue = c.getHue() * 360.0f;
+                if (hue > 44.0f && hue < 316.0f)
+                    ++outside;
+            }
+        INFO (outside << " of " << coloured);
+        CHECK (outside * 2000 <= coloured);
+    }
+
+    obsidianButton->onClick();
+    CHECK (Finish::get() == Finish::Type::obsidian);
+    CHECK (toneLabelColour() == Finish::ink());
+    CHECK (std::abs (faceBrightness() - dark) < 0.01);
+}
+
+TEST_CASE ("AURORA's pearl is 10% less bright; OBSIDIAN is unchanged", "[ui]")
+{
+    // The unit's chassis and face drawn with and without the dimming: on Aurora every pixel of the pearl comes out at
+    // 90% (to within rounding), so pure white is about 230; on Obsidian the two are identical.
+    const auto draw = [] (bool dim)
+    {
+        juce::Image image (juce::Image::ARGB, 400, 300, true, juce::SoftwareImageType());
+        juce::Graphics g (image);
+        g.fillAll (juce::Colours::black);
+        const auto grain = Finish::makeSatinGrain (400, 300, 99);
+        PedalBody::paintUnit (g, { 40.0f, 40.0f, 320.0f, 220.0f }, { 70.0f, 70.0f, 260.0f, 150.0f },
+                              [&grain] (juce::Graphics& gg) { gg.drawImageAt (grain, 0, 0); }, {}, dim);
+        return image;
+    };
+    const auto brightness = [] (juce::Colour c) { return juce::jmax (c.getRed(), c.getGreen(), c.getBlue()); };
+
+    Finish::set (Finish::Type::aurora, false);
+    const auto bright = draw (false), dimmed = draw (true);
+    int worst = 0, brightest = 0;
+    juce::Path inside;   // the chassis, 2 px in from its edge (outside it is the glow, which isn't pearl)
+    inside.addRoundedRectangle (juce::Rectangle<float> (40.0f, 40.0f, 320.0f, 220.0f).reduced (2.0f), PedalBody::Shape{}.chassisRadius - 2.0f);
+    for (int y = 40; y < 260; ++y)
+        for (int x = 40; x < 360; ++x)
+        {
+            if (! inside.contains ((float) x + 0.5f, (float) y + 0.5f))
+                continue;
+            const auto before = bright.getPixelAt (x, y), after = dimmed.getPixelAt (x, y);
+            for (const auto [b, a] : { std::pair { before.getRed(), after.getRed() }, { before.getGreen(), after.getGreen() }, { before.getBlue(), after.getBlue() } })
+                worst = juce::jmax (worst, std::abs ((int) a - juce::roundToInt ((1.0f - Finish::auroraDimming) * (float) b)));
+            brightest = juce::jmax (brightest, (int) brightness (after));
+        }
+    CHECK (worst <= 1);
+    CHECK (Finish::auroraDimming == 0.10f);
+    CHECK (brightest <= 231);
+    CHECK (brightest >= 215);   // still a white unit, not grey: the brightest pearl near 230
+
+    Finish::set (Finish::Type::obsidian, false);
+    const auto blackPlain = draw (false), blackDimmed = draw (true);
+    int blackDifference = 0;
+    for (int y = 0; y < 300; ++y)
+        for (int x = 0; x < 400; ++x)
+            if (blackPlain.getPixelAt (x, y) != blackDimmed.getPixelAt (x, y))
+                ++blackDifference;
+    CHECK (blackDifference == 0);
 }

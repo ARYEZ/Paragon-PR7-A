@@ -4,10 +4,12 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "LevelMeterSource.h"
+#include "PluginUpdater.h"
 #include "Parameters.h"
 #include "guitar/Guitar.h"
 #include "guitar/PolyWindow.h"
 #include "guitar/RenderImport.h"
+#include "guitar/NoiseImport.h"
 #include "rigs/MidiLinks.h"
 #include "rigs/RigLibrary.h"
 #include "rigs/UndoHistory.h"
@@ -83,6 +85,15 @@ public:
     bool isRigModified() const noexcept { return rigModified.load(); }
     juce::ChangeBroadcaster rigBroadcaster;
 
+    // CHECK FOR UPDATES (0.5.0): here rather than in the window, so closing it neither waits for a network read nor
+    // loses a download. The quiet check when the window opens runs only in a real host: not in the tests or snapshots
+    // (the processor made directly: no wrapper) and not in pluginval (CI shouldn't depend on reaching GitHub).
+    PluginUpdater& getUpdater() noexcept { return updater; }
+    bool quietUpdateChecksAllowed() const
+    {
+        return wrapperType != juce::AudioProcessor::wrapperType_Undefined && ! juce::PluginHostType().isPluginval();
+    }
+
     // UNDO: every change to the sound, a whole knob turn or a preset loaded, is one step.
     bool canUndo() const { return history.canUndo(); }
     bool canRedo() const { return history.canRedo(); }
@@ -127,6 +138,9 @@ public:
     Performance currentPerformance() const;
     int getActiveVoices() const noexcept { return guitar.getActiveVoices(); }
     juce::ChangeBroadcaster guitarBroadcaster;   // the guitar loaded, an import finished
+    // 0.6.3: the GUITAR page's rack hidden (HIDE RACK: the whole guitar shows), saved with the project.
+    bool isRackHidden() const { return (bool) parameters.state.getProperty ("rackHidden", false); }
+    void setRackHidden (bool hidden) { parameters.state.setProperty ("rackHidden", hidden, nullptr); }
     bool waitUntilIdle (int timeoutMs);          // tests: until loading and importing are done
     void setLibraryForTest (std::shared_ptr<const guitar::Library> l) { installLibrary (std::move (l)); }   // tests, snapshots
 
@@ -141,6 +155,15 @@ public:
     int getImportingString() const noexcept { return importingString.load(); }   // -1: none
     guitar::Articulation getImportingArticulation() const noexcept { return (guitar::Articulation) importingArticulation.load(); }
     juce::String getImportReport (guitar::Articulation, int string) const;   // the last import's for that list (this session)
+    // 0.6.0: THE NOISE LISTS, by the RENDERS page's NOISES row (noises::rowList: 0-6 a string's releases, 7 power chords,
+    // 8 unpitched, 9 fret noise). An import runs as the note imports do (one at a time: getImportingString() is
+    // noiseImport while it does).
+    static constexpr int noiseImport = 99;
+    juce::File noiseListFile (int row) const;
+    bool saveNoiseList (int row, const juce::File&) const;
+    void startNoiseImport (const juce::File& render, int row);
+    int getImportingNoise() const noexcept { return importingNoise.load(); }   // -1: none
+    juce::String getNoiseReport (int row) const;
 
     juce::AudioProcessorValueTreeState& getParameters() noexcept { return parameters; }
     LevelMeterSource& getOutputMeter() noexcept { return outputMeter; }
@@ -199,7 +222,10 @@ private:
     std::atomic<bool> loadCancel { false }, importCancel { false };
     std::atomic<int> importingString { -1 }, importingArticulation { 0 };
     std::array<std::array<juce::String, guitar::numStrings>, guitar::numArticulations> importReports;
-    juce::ThreadPool jobs { juce::ThreadPoolOptions().withThreadName ("PR7-I guitar").withNumberOfThreads (1) };
+    std::atomic<int> importingNoise { -1 };
+    std::array<juce::String, guitar::noises::numRows> noiseReports;
+    PluginUpdater updater;
+    juce::ThreadPool jobs { juce::ThreadPoolOptions().withThreadName ("PR7-A guitar").withNumberOfThreads (1) };
 
     // The audio thread's parameters.
     std::atomic<float>* toneValue = nullptr;
@@ -222,6 +248,7 @@ private:
     std::atomic<float>* polyWindowValue = nullptr;
     std::atomic<float>* biteValue = nullptr;
     std::atomic<float>* attackValue = nullptr;
+    std::atomic<float>* releaseNoiseValue = nullptr, * scrapesValue = nullptr, * fretNoiseValue = nullptr;   // 0.6.0
     guitar::PolyWindow polyWindow;
     juce::MidiBuffer windowedMidi;
     std::atomic<int> windowSamples { 0 };
