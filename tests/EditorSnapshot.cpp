@@ -15,6 +15,8 @@
 //   PARAGON_SNAPSHOT_RENDERS=mute    RENDERS on PALM MUTE
 //   PARAGON_SNAPSHOT_FINISH=aurora   the AURORA finish (also =neon or =white); otherwise OBSIDIAN, the default
 //   PARAGON_SNAPSHOT_PROGRESS=1      the progress box: a render import 62% done, with CANCEL
+//   PARAGON_SNAPSHOT_UPDATE=ready    CHECK FOR UPDATES' panel (0.7.8): ready (made-up notes), pending (installs on close),
+//                                    installed (UPDATED TO), lit (only the key and the SETTINGS tab's dot)
 //   PARAGON_SNAPSHOT_MIDI=1          demo MIDI links and a knob learning (with PAGE=settings: the links list)
 #include <catch2/catch_test_macros.hpp>
 
@@ -139,6 +141,36 @@ TEST_CASE ("Render the editor to a PNG", "[.][snapshot]")
         processor.setRackHidden (true);   // (refresh shows it)
     view->getGuitarView().refresh();
     view->getFretboard().refresh();
+    const juce::TemporaryFile updateSettings (".settings");
+    if (const auto update = env ("PARAGON_SNAPSHOT_UPDATE"); update.isNotEmpty())
+    {
+        auto& panel = view->getUpdatePanel();
+        if (update == "ready" || update == "lit")
+        {
+            paragon::updates::Release release;
+            release.version = "0.8.1";
+            release.notes = "- **Pinch harmonics**: a squeal on any note, at velocity 127 or a keyswitch.\n"
+                            "- **Tighter chugs**: palm mutes land 3 ms earlier.\n\n## Installing\nnot shown";
+            paragon::updates::Answer answer;
+            answer.reached = answer.newer = true;
+            answer.newest = "0.8.1";
+            answer.since = { release };
+            answer.asset = paragon::updates::Asset { "ParagonPR7-I-v0.8.1-Windows-VST3.zip", "", 8000000 };
+            panel.showAnswer (answer, update == "lit");
+        }
+        else
+        {
+            panel.setSettingsFile (updateSettings.getFile());
+            juce::PropertiesFile file (updateSettings.getFile(), Finish::settingsOptions());
+            file.setValue ("updateJustInstalled", update == "installed" ? juce::String (JucePlugin_VersionString) : juce::String ("0.8.1"));
+            file.setValue ("updatePid", paragon::updates::currentProcessId());
+            file.saveIfNeeded();
+            panel.showJustInstalled();
+            if (update == "pending")
+                panel.open();
+        }
+    }
+
     if (env ("PARAGON_SNAPSHOT_PROGRESS") == "1")
         view->getProgressBox().show ({ "IMPORTING STRING 7 (LOW A)", [] { return 0.62; }, [] {} });
 

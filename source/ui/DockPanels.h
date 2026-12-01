@@ -6,6 +6,8 @@
 #include "ui/Icons.h"
 #include "ui/SynthControls.h"
 
+class UpdatePanel;
+
 // The panels' shared style, and the SETTINGS page.
 
 // Dark rounded panel with a small grey title, shared by the panels.
@@ -23,7 +25,7 @@ class SettingsPage final : public juce::Component,
                            private juce::Timer
 {
 public:
-    explicit SettingsPage (ParagonX1AudioProcessor&);
+    SettingsPage (ParagonX1AudioProcessor&, UpdatePanel&);
     ~SettingsPage() override;
 
     void paint (juce::Graphics&) override;
@@ -33,6 +35,11 @@ public:
     // MIDI LINKS (PR7-K's stage 4f): one row per link, each with a button to remove it. For tests: the rows shown.
     int getNumLinkRows() const noexcept { return (int) linkRows.size(); }
     juce::TextButton* getRemoveButton (int row) { return row < (int) linkRows.size() ? linkRows[(size_t) row]->remove.get() : nullptr; }
+
+    // CHECK FOR UPDATES (0.7.8), in ABOUT: the key (lit when a newer version is ready) and the daily check's switch.
+    juce::TextButton& getCheckUpdatesKey() noexcept { return checkUpdatesKey; }
+    juce::ToggleButton& getAutoUpdatesToggle() noexcept { return autoUpdates; }
+    void refreshUpdates();   // the key's text and light, the switch from the settings file
 
 private:
     void timerCallback() override;
@@ -58,6 +65,9 @@ private:
     juce::Rectangle<int> keysArea, finishArea, rigsArea, aboutArea;
     void showFinish();
     ParamControl namesChoice;
+    UpdatePanel& updatePanel;
+    juce::TextButton checkUpdatesKey { "CHECK FOR UPDATES" };
+    juce::ToggleButton autoUpdates { "CHECK ONCE A DAY WHEN PR7-I OPENS" };
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override { showFinish(); }
 };

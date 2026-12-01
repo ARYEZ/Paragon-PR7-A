@@ -459,6 +459,15 @@ void IconButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
     auto bounds = getLocalBounds().toFloat().reduced (0.5f);
     const auto on = getToggleState();
 
+    if (badge)
+    {
+        const auto dot = juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ bounds.getRight() - 9.0f, bounds.getY() + 9.0f });
+        g.setColour (ParagonColours::glow.withAlpha (0.35f));
+        g.fillEllipse (dot.expanded (3.0f));
+        g.setColour (ParagonColours::accent);
+        g.fillEllipse (dot);
+    }
+
     if (on || outlined || down)
     {
         g.setColour (on ? ParagonColours::accentDim.withAlpha (0.55f) : juce::Colour (0xff110e12));

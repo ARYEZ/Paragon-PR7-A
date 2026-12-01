@@ -34,6 +34,11 @@ namespace Finish
     void set (Type, bool remember = true);
     inline bool isBlack() { return get() == Type::obsidian; }            // the chassis colour
 
+    // The plug-in's settings file on this computer ("Paragon PR7-I.settings" in the user's application data):
+    // the finish, and CHECK FOR UPDATES' keys (0.7.8). Open it, change it and save it at once, never keep it open:
+    // a copy kept open would write its old values over a change made since.
+    juce::PropertiesFile::Options settingsOptions();
+
     // Told whenever the finish changes, to repaint.
     juce::ChangeBroadcaster& changes();
 

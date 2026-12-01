@@ -11,6 +11,7 @@
 #include "ui/ParagonLookAndFeel.h"
 #include "ui/RigBrowser.h"
 #include "ui/ProgressBox.h"
+#include "ui/UpdatePanel.h"
 #include "ui/Fretboard.h"
 #include "ui/RendersPage.h"
 #include "ui/GuitarView.h"
@@ -62,6 +63,9 @@ public:
     SettingsPage& getSettingsPage() noexcept { return settingsPage; }
     // A long job's progress (IMPORT A RENDER, the guitar loading for more than half a second), PR7-S's box over the window.
     ProgressBox& getProgressBox() noexcept { return progressBox; }
+    // CHECK FOR UPDATES' panel (0.7.8), over the window.
+    UpdatePanel& getUpdatePanel() noexcept { return updatePanel; }
+    IconButton& getSettingsTab() noexcept { return settingsTab; }
     void checkLongJobs (double nowMs);   // the timer's look at them (tests)
 
     // ControlHost: the knobs' MIDI learn.
@@ -102,6 +106,7 @@ private:
     RendersPage rendersPage;
     GuitarView guitarView;
     RigBrowser rigBrowser;
+    UpdatePanel updatePanel;   // (before SETTINGS, which holds its key)
     SettingsPage settingsPage;
     ProgressBox progressBox;   // over everything while a long job runs
     double loadingSince = -1.0;

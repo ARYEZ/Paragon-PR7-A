@@ -2,6 +2,7 @@
 #include "NoteNames.h"
 
 #include "Parameters.h"
+#include "ui/Finish.h"
 #include "ui/Logo.h"
 
 namespace
@@ -75,7 +76,7 @@ MainView::MainView (ParagonX1AudioProcessor& processorToShow)
       rendersPage (processorToShow),
       guitarView (processorToShow),
       rigBrowser (processorToShow),
-      settingsPage (processorToShow)
+      settingsPage (processorToShow, updatePanel)
 {
     setOpaque (true);   // it fills itself: nothing behind it needs drawing
     for (auto* tab : { &guitarTab, &rendersTab, &presetsTab, &settingsTab })
@@ -117,7 +118,24 @@ MainView::MainView (ParagonX1AudioProcessor& processorToShow)
     fretboard.setVisible (false);
     addChildComponent (rigBrowser);
     addChildComponent (settingsPage);
+    addChildComponent (updatePanel);
     addChildComponent (progressBox);
+
+    // CHECK FOR UPDATES (0.7.8): its key on SETTINGS and a dot on the SETTINGS tab follow the panel. Only in a host (in
+    // tests and snapshots the processor has no wrapper): there the settings file says whether an update just
+    // installed, and the quiet daily check runs.
+    updatePanel.onLitChanged = [this]
+    {
+        settingsPage.refreshUpdates();
+        settingsTab.setBadge (updatePanel.isUpdateReady());
+    };
+    if (audioProcessor.wrapperType != juce::AudioProcessor::wrapperType_Undefined)
+    {
+        updatePanel.setSettingsFile (Finish::settingsOptions().getDefaultFile());
+        settingsPage.refreshUpdates();
+        updatePanel.showJustInstalled();
+        updatePanel.checkIfDue();
+    }
 
     audioProcessor.rigBroadcaster.addChangeListener (this);
     refreshRig();
@@ -144,6 +162,8 @@ void MainView::showPage (Page newPage)
     repaint();
     rigBrowser.setVisible (newPage == Page::presets);
     settingsPage.setVisible (newPage == Page::settings);
+    if (updatePanel.isVisible())
+        updatePanel.toFront (false);
     if (progressBox.isVisible())
         progressBox.toFront (false);
 }
@@ -341,4 +361,5 @@ void MainView::resized()
     rigBrowser.setBounds (pageArea);
     settingsPage.setBounds (pageArea);
     progressBox.setCentrePosition (getLocalBounds().getCentre());
+    updatePanel.setCentrePosition (getLocalBounds().getCentre());
 }

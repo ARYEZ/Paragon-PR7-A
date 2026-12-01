@@ -5,6 +5,7 @@
 #include "guitar/Tuning.h"
 #include "ui/Finish.h"
 #include "ui/ParagonLookAndFeel.h"
+#include "ui/UpdatePanel.h"
 
 namespace DockStyle
 {
@@ -35,13 +36,27 @@ namespace
 }
 
 //==============================================================================
-SettingsPage::SettingsPage (ParagonX1AudioProcessor& p)
+SettingsPage::SettingsPage (ParagonX1AudioProcessor& p, UpdatePanel& updates)
     : processor (p),
       namesChoice (p.getParameters(), ParamIDs::noteNames, "NOTE NAMES",
                    "How notes are named. C3: middle C (note 60) is C3, the low A (33) A0, as in Cubase and Yamaha. C4: middle C "
                    "is C4, the low A A1, as in Roland and most other software. Only the names change, never which note plays "
-                   "what. Not part of a preset.")
+                   "what. Not part of a preset."),
+      updatePanel (updates)
 {
+    // CHECK FOR UPDATES (0.7.8).
+    checkUpdatesKey.setTooltip ("Ask GitHub whether there's a newer Paragon PR7-I, and what's new in it");
+    checkUpdatesKey.onClick = [this] { updatePanel.open(); };
+    autoUpdates.setTooltip ("When PR7-I's window opens, at most once a day, ask GitHub quietly: the key above lights up if "
+                            "there's a newer version (nothing else is shown)");
+    autoUpdates.setColour (juce::ToggleButton::textColourId, ParagonColours::text);
+    autoUpdates.setColour (juce::ToggleButton::tickColourId, ParagonColours::accent);
+    autoUpdates.setColour (juce::ToggleButton::tickDisabledColourId, ParagonColours::textDim);
+    autoUpdates.onClick = [this] { updatePanel.setAutoUpdates (autoUpdates.getToggleState()); };
+    addAndMakeVisible (checkUpdatesKey);
+    addAndMakeVisible (autoUpdates);
+    refreshUpdates();
+
     addAndMakeVisible (namesChoice);
     styleButton (openFolder, false);
     openFolder.onClick = [this]
@@ -99,8 +114,16 @@ void SettingsPage::LinkRow::resized()
     text.setBounds (area);
 }
 
+void SettingsPage::refreshUpdates()
+{
+    checkUpdatesKey.setButtonText (updatePanel.getKeyText());
+    styleButton (checkUpdatesKey, updatePanel.isUpdateReady());
+    autoUpdates.setToggleState (updatePanel.getAutoUpdates(), juce::dontSendNotification);
+}
+
 void SettingsPage::visibilityChanged()
 {
+    refreshUpdates();
     if (isVisible() && ! (processor.getMidiLinks() == shownLinks))
         rebuildLinks();
 }
@@ -225,7 +248,7 @@ void SettingsPage::resized()
     area.removeFromLeft (12);
     rigsArea = area.removeFromTop (170);
     area.removeFromTop (12);
-    aboutArea = area.removeFromBottom (150);
+    aboutArea = area.removeFromBottom (196);
     area.removeFromBottom (12);
     midiArea = area;
     namesChoice.setBounds (keysArea.reduced (24, 18).removeFromBottom (ParamControl::knobHeight - 20).withWidth (140));
@@ -248,4 +271,7 @@ void SettingsPage::resized()
     const auto buttonWidth = juce::jmin (150, (finishButtons.getWidth() - 12) / 2);
     obsidian.setBounds (finishButtons.removeFromLeft (buttonWidth));
     aurora.setBounds (finishButtons.withTrimmedLeft (12).removeFromLeft (buttonWidth));
+    auto updateRow = aboutArea.reduced (24, 18).withTrimmedTop (122).removeFromTop (32);
+    checkUpdatesKey.setBounds (updateRow.removeFromLeft (240));
+    autoUpdates.setBounds (updateRow.withTrimmedLeft (16));
 }

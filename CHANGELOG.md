@@ -2,6 +2,25 @@
 
 Each version's notes appear on its GitHub Release page.
 
+## 0.7.8
+
+- **CHECK FOR UPDATES**, as the studio has: on SETTINGS, in the ABOUT card. It asks GitHub whether there's a newer
+  Paragon PR7-I and says UP TO DATE, or "x.y.z IS READY" with what's new in every version since yours, and three
+  choices: **UPDATE**, **DOWNLOAD ONLY** or **LATER**.
+- **UPDATE** downloads the zip (with a progress bar and CANCEL; a broken or cut-off download is deleted) into
+  `Documents\Paragon\Paragon PR7-I\Updates`, unpacks it, and says **THE UPDATE INSTALLS WHEN YOU CLOSE** your DAW.
+  PR7-I can't replace itself while the DAW has it loaded (Windows locks the file), so a small helper waits for the
+  DAW to close, then copies the new `Paragon PR7-I.vst3` over the old one. It restarts nothing. On Windows a command
+  window may stay open for it until then: leave it, it closes itself. What it did goes in `update log.txt` in that
+  folder. The next time PR7-I opens, it says **UPDATED TO x.y.z** once (or, if the copy didn't happen, where the log is).
+- If PR7-I isn't allowed to write to your VST3 folder (`C:\Program Files\Common Files\VST3` without administrator
+  rights), it says so and opens the unpacked folder, so you can copy `Paragon PR7-I.vst3` across yourself.
+- **A quiet check:** when PR7-I's window opens, at most once a day, it asks GitHub without showing anything. If
+  there's a newer version, the key lights up and the SETTINGS tab gets a small orange dot. You can switch it off under
+  the key ("CHECK ONCE A DAY WHEN PR7-I OPENS"). Nothing about you is sent: only the plug-in's name, which GitHub
+  requires.
+- The download and install code is the studio's, copied unchanged, so all the PR7 plug-ins update the same way.
+
 ## 0.7.7
 
 - **A guitar folder loads however its zips were unzipped.** Windows' "Extract All" puts each zip into a new folder
