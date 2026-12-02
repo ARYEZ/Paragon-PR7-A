@@ -33,6 +33,7 @@ add_executable(GuitarCoreTests
     ../source/guitar/NoiseLists.cpp
     ../source/guitar/NoiseImport.cpp
     ../source/guitar/RenderImport.cpp
+    ../source/guitar/PlayerGuide.cpp
     ../source/guitar/RoundRobinCheck.cpp
     ../source/guitar/GuitarLibrary.cpp
     ../source/guitar/Guitar.cpp

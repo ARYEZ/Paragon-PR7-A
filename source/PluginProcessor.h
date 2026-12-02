@@ -149,6 +149,11 @@ public:
     juce::File renderListFile (guitar::Articulation, int string) const;   // written to the temporary folder (to drag)
     bool saveRenderList (guitar::Articulation, int string, const juce::File&) const;
     bool saveAllRenderLists (const juce::File& folder) const;
+    // 0.7.9: a click track (WAV) and a cue sheet (CSV) for each sustain and palm-mute list, for a guitarist recording
+    // them (guitar/PlayerGuide.h). savePlayerGuides works on the background thread; savePlayerGuidesNow is the work.
+    void savePlayerGuides (const juce::File& folder);
+    bool savePlayerGuidesNow (const juce::File& folder) const;
+    bool isSavingGuides() const noexcept { return savingGuides.load(); }
     void startImport (const juce::File& render, guitar::Articulation, int string);
     float getImportProgress() const noexcept { return importProgress.load(); }   // -1: not importing
     void cancelImport() noexcept { importCancel = true; }
@@ -221,6 +226,7 @@ private:
     std::atomic<float> loadProgress { -1.0f }, importProgress { -1.0f };
     std::atomic<bool> loadCancel { false }, importCancel { false };
     std::atomic<int> importingString { -1 }, importingArticulation { 0 };
+    std::atomic<bool> savingGuides { false };
     std::array<std::array<juce::String, guitar::numStrings>, guitar::numArticulations> importReports;
     std::atomic<int> importingNoise { -1 };
     std::array<juce::String, guitar::noises::numRows> noiseReports;

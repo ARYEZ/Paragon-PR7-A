@@ -28,6 +28,62 @@ namespace guitar::renders
             return { -1, peak };
         }
 
+        // 0.7.9: where a note's pick really is, within [expected - before, expected + after]: the biggest sudden rise in
+        // level there (2 ms frames against the 24 ms before them, among frames at least a quarter as loud as the loudest),
+        // then, as the onset everywhere else, the first sample at a tenth of the peak just after it. Silent: `expected`.
+        int pickNear (const float* audio, int numSamples, int expected, double sampleRate, int before, int after)
+        {
+            const auto frame = std::max (1, (int) std::lround (0.002 * sampleRate));
+            const auto history = 12;   // frames before each one: its "before" level
+            const auto from = juce::jlimit (0, numSamples, expected - before - history * frame);
+            const auto to = juce::jlimit (0, numSamples, expected + after + frame * 6);
+            const auto frames = (to - from) / frame;
+            if (frames <= history + 6)
+                return expected;
+            std::vector<float> level ((size_t) frames, 0.0f);
+            for (int f = 0; f < frames; ++f)
+            {
+                double sum = 0.0;
+                for (int k = 0; k < frame; ++k)
+                {
+                    const auto x = (double) audio[from + f * frame + k];
+                    sum += x * x;
+                }
+                level[(size_t) f] = (float) std::sqrt (sum / frame);
+            }
+            const auto loudest = *std::max_element (level.begin() + history, level.end());
+            if (loudest < 1.0e-3f)   // -60 dBFS: nothing played here
+                return expected;
+            auto best = -1;
+            auto bestRise = 0.0f;
+            for (int f = history; f + 5 < frames; ++f)
+            {
+                const auto at = from + f * frame;
+                if (at > expected + after)
+                    break;
+                auto ahead = 0.0f;
+                for (int k = 0; k < 5; ++k)
+                    ahead = std::max (ahead, level[(size_t) (f + k)]);
+                if (ahead < 0.25f * loudest)
+                    continue;
+                auto behind = 0.0f;
+                for (int k = 1; k <= history; ++k)
+                    behind += level[(size_t) (f - k)];
+                const auto rise = ahead / (behind / (float) history + 1.0e-4f);
+                if (rise > bestRise)
+                {
+                    bestRise = rise;
+                    best = f;
+                }
+            }
+            if (best < 0)
+                return expected;
+            const auto start = from + (best - 2) * frame;
+            const auto [onset, peak] = onsetIn (audio, numSamples, start, start + (int) std::lround (0.05 * sampleRate));
+            juce::ignoreUnused (peak);
+            return onset >= 0 ? onset : expected;
+        }
+
         juce::String layerName (int layer) { return layer == 0 ? "soft" : layer == 1 ? "medium" : "hard"; }
     }
 
@@ -42,6 +98,9 @@ namespace guitar::renders
             s << ", " << outOfTune.size() << " out of tune";
         if (silent > 0)
             s << ", " << silent << " silent (left out)";
+        if (latestMs - earliestMs > 20.0)   // (a render sits on the grid: said only for a player's timing)
+            s << ", played from " << juce::roundToInt (-earliestMs) << " ms early to " << juce::roundToInt (latestMs)
+              << " ms late (each note cut at its own pick)";
         if (copies > 0)
             s << ", " << copies << " copies of other takes left out (as few as " << fewestRoundRobins << " different per stroke)";
         return s;
@@ -97,8 +156,11 @@ namespace guitar::renders
         for (size_t i = 0; i < list.size() && offsets.size() < 12; ++i)
         {
             const auto at = toSample (list[i].noteSeconds);
+            // (0.7.9: by the pick finder, which also sees a note played early; the old window from 0.1 s before the note
+            // took an early note's middle for its start)
+            const auto quiet = spec (articulation).slotSeconds - spec (articulation).holdSeconds - tailSeconds - 0.05;
             if (const auto [onset, peak] = onsetIn (audio, numSamples, at - toSample (0.1), at + toSample (0.4)); onset >= 0)
-                offsets.push_back ((onset - at) / sampleRate);
+                offsets.push_back ((pickNear (audio, numSamples, at, sampleRate, toSample (std::min (searchSeconds, quiet)), toSample (0.4)) - at) / sampleRate);
         }
         if (offsets.size() < 3)
         {
@@ -131,7 +193,15 @@ namespace guitar::renders
                 return report;
             }
             const auto& take = list[i];
-            const auto start = toSample (take.noteSeconds + report.offsetSeconds - prerollSeconds);
+            // 0.7.9: from this note's own pick, looked for near where the grid puts it (a player is never exactly on it);
+            // never back into the previous note's ring-out
+            const auto onGrid = toSample (take.noteSeconds + report.offsetSeconds);
+            const auto gap = spec (articulation).slotSeconds - holdSeconds - tailSeconds - 0.05;
+            const auto pick = pickNear (audio, numSamples, onGrid, sampleRate, toSample (std::min (searchSeconds, gap)), toSample (searchSeconds));
+            const auto ms = 1000.0 * (pick - onGrid) / sampleRate;
+            report.earliestMs = i == 0 ? ms : std::min (report.earliestMs, ms);
+            report.latestMs = i == 0 ? ms : std::max (report.latestMs, ms);
+            const auto start = pick - toSample (prerollSeconds);
             std::vector<float> samples ((size_t) length, 0.0f);
             auto peak = 0.0f;
             for (int k = 0; k < length; ++k)

@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include <tuple>
+#include "guitar/PlayerGuide.h"
 #include "PluginEditor.h"
 
 namespace
@@ -411,6 +412,42 @@ bool ParagonX1AudioProcessor::saveAllRenderLists (const juce::File& folder) cons
         ok = saveNoiseList (row, folder.getChildFile (guitar::noises::fileName (which.list, which.string) + ".mid")) && ok;
     }
     return ok;
+}
+
+bool ParagonX1AudioProcessor::savePlayerGuidesNow (const juce::File& folder) const
+{
+    auto ok = folder.createDirectory().wasOk();
+    juce::WavAudioFormat wav;
+    for (const auto a : { guitar::Articulation::sustain, guitar::Articulation::mute })
+        for (int s = 0; s < guitar::numStrings; ++s)
+        {
+            const auto clicks = guitar::guide::clickTrack (a, s);
+            const auto file = folder.getChildFile (guitar::guide::guideFileName (a, s) + ".wav");
+            file.deleteFile();
+            std::unique_ptr<juce::AudioFormatWriter> writer (wav.createWriterFor (new juce::FileOutputStream (file), guitar::guide::sampleRate,
+                                                                                  1, 16, {}, 0));
+            if (writer == nullptr)
+            {
+                ok = false;
+                continue;
+            }
+            const float* channels[] = { clicks.data() };
+            ok = writer->writeFromFloatArrays (channels, 1, (int) clicks.size()) && ok;
+            ok = folder.getChildFile (guitar::guide::cueSheetFileName (a, s) + ".csv").replaceWithText (guitar::guide::cueSheet (a, s)) && ok;
+        }
+    return ok;
+}
+
+void ParagonX1AudioProcessor::savePlayerGuides (const juce::File& folder)
+{
+    if (savingGuides.exchange (true))
+        return;   // one at a time
+    jobs.addJob ([this, folder]
+    {
+        savePlayerGuidesNow (folder);
+        savingGuides = false;
+        guitarBroadcaster.sendChangeMessage();
+    });
 }
 
 juce::File ParagonX1AudioProcessor::noiseListFile (int row) const

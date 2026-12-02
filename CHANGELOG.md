@@ -2,6 +2,18 @@
 
 Each version's notes appear on its GitHub Release page.
 
+## 0.5.1
+
+PR7-I 0.7.9, for recording the lists on a real guitar:
+
+- **Each note is cut at its own pick.** The importer used to cut every note at one offset from the grid, which is
+  right for a render but loses the pick of any note a person plays more than 30 ms early. Now every note is found
+  where it was played, within 0.4 s of the grid, and the row's message says how the timing varied. Renders import
+  as before.
+- **SAVE PLAYER GUIDES** on the RENDERS page: for each sustain and palm-mute list, a click track with a three-beat
+  count-in before every note (higher clicks when a new fret, dynamic or degree starts; a low tick to stop the string)
+  and a cue sheet of every note (CSV). About 1.5 GB for all 14 lists.
+
 ## 0.5.0
 
 PR7-A's own (the same updater as the PR7-S studio's 0.296.0-0.299.1, shared by the family):
