@@ -23,6 +23,11 @@ namespace guitar::renders
     inline constexpr double prerollSeconds = 0.03;   // (playback starts takeStartSeconds, 15 ms, in: Guitar.h)
     inline constexpr double tailSeconds = 0.08;     // kept after the note's end: the string being stopped
     inline constexpr double centsTolerance = 40.0;
+    // 0.7.9: how far from where the grid (and the file's offset) puts a note its own pick is looked for. A render from a
+    // sample library sits on the grid; a guitarist playing the list to a click lands a little early or late on each
+    // note, so each note is cut from its own pick, not at one offset for the whole file (which lost the attack of any
+    // note played more than 30 ms early).
+    inline constexpr double searchSeconds = 0.4;
 
     struct ImportReport
     {
@@ -31,6 +36,7 @@ namespace guitar::renders
         int copies = 0;                             // takes left out: the same recording as another round-robin
         int fewestRoundRobins = 0;                  // the fewest different takes any note's stroke had
         double offsetSeconds = 0.0;
+        double earliestMs = 0.0, latestMs = 0.0;     // 0.7.9: the notes' own picks against the grid + offset (a player's timing)
         juce::StringArray outOfTune;                // "fret 5, soft, down: +62 cents"
         bool ok() const noexcept { return error.isEmpty(); }
         juce::String summary() const;               // one line for the page

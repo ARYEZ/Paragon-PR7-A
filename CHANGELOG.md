@@ -2,6 +2,23 @@
 
 Each version's notes appear on its GitHub Release page.
 
+## 0.7.9
+
+For recording the lists on a real guitar, with a guitarist instead of a sample library:
+
+- **Each note is cut at its own pick.** The importer used to time the first dozen notes of a file and cut every
+  later note at that same distance from the grid. That's right for a render, where every note sits on the grid,
+  but a person drifts: a note played more than 30 ms early lost its pick attack. Now every note is found where it
+  was actually played, within 0.4 s either side of its place on the grid, and cut from its own pick. When the
+  timing varies, the row's message says how much ("played from 40 ms early to 85 ms late"). Renders import exactly
+  as before.
+- **SAVE PLAYER GUIDES** on the RENDERS page: for each sustain and palm-mute list, a click track to play along to
+  and a cue sheet. The click counts in three beats before every note and the note lands on the fourth (150 BPM). The
+  count-in clicks are higher when the next note starts a new fret, dynamic or degree of muting, and a low tick marks
+  when to stop the string. The cue sheet (a CSV file that opens in a spreadsheet) lists every note with its time,
+  fret, dynamic or degree, stroke and repeat number. Both line up with the list's MIDI file from time zero. About 1.5 GB
+  for all 14 lists.
+
 ## 0.7.8
 
 - **CHECK FOR UPDATES**, as the studio has: on SETTINGS, in the ABOUT card. It asks GitHub whether there's a newer

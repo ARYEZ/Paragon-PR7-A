@@ -6,6 +6,7 @@
 #include "guitar/Guitar.h"
 #include "guitar/PolyWindow.h"
 #include "guitar/RenderImport.h"
+#include "guitar/PlayerGuide.h"
 #include "guitar/RoundRobinCheck.h"
 #include "guitar/NoiseLists.h"
 #include "guitar/NoiseImport.h"
@@ -2072,4 +2073,116 @@ TEST_CASE ("0.7.6: load a guitar folder and say what's in it", "[.][load-folder]
         }
     std::cout << "noises: " << library->noiseTotal() << "\n";
     CHECK (library->total() > 0);
+}
+
+TEST_CASE ("0.7.9: a guitarist's recording of a list imports with every note cut at its own pick, early or late", "[guitar][import]")
+{
+    // A made-up player: every note of the list up to `jitter` seconds early or late (the old importer cut every note at
+    // one offset: a note more than 30 ms early lost its pick, a late one started on silence).
+    const auto played = [] (Articulation a, int string, double rate, double jitter, std::vector<double>& offsets)
+    {
+        std::vector<float> audio ((size_t) ((renders::lengthSeconds (a, string) + 1.0) * rate), 0.0f);
+        juce::Random random (11);
+        for (const auto& take : renders::takes (a, string))
+        {
+            const auto off = jitter * (2.0 * random.nextDouble() - 1.0);
+            offsets.push_back (off);
+            const auto hz = guitar::frequencyOf (take.note());
+            const auto start = (int) ((take.noteSeconds + 0.012 + off) * rate);   // (12 ms: the DAW's latency)
+            const auto level = 0.2f + 0.3f * (float) take.layer;
+            for (int i = 0; i < (int) (renders::spec (a).holdSeconds * rate); ++i)
+                if (start + i >= 0 && start + i < (int) audio.size())
+                    audio[(size_t) (start + i)] += level * std::exp (-2.0f * (float) i / (float) rate)
+                                                 * (float) (std::sin (juce::MathConstants<double>::twoPi * hz * i / rate)
+                                                            + 0.3 * std::sin (juce::MathConstants<double>::twoPi * hz * (2.0 + take.roundRobin) * i / rate));
+        }
+        return audio;
+    };
+    constexpr double rate = 8000.0;
+    for (const auto& [a, jitter] : { std::pair { Articulation::sustain, 0.3 }, std::pair { Articulation::mute, 0.15 } })
+    {
+        INFO ((a == Articulation::sustain ? "sustain" : "palm mute"));
+        std::vector<double> offsets;
+        const auto audio = played (a, 1, rate, jitter, offsets);
+        const auto folder = tempGuitar ("Player");
+        const auto report = renders::importAudio (audio.data(), (int) audio.size(), rate, a, 1, folder);
+        INFO (report.summary());
+        REQUIRE (report.ok());
+        CHECK (report.written == (int) renders::takes (a, 1).size());
+        CHECK (report.outOfTune.isEmpty());
+        // the report tells the player how their timing went (against their own usual timing: the middle of the first 12
+        // notes', which here leans late), across the whole spread they played
+        CHECK (report.latestMs - report.earliestMs > 1.8 * jitter * 1000.0);
+        CHECK (report.earliestMs < 0.0);
+        CHECK (report.summary().contains ("ms early"));
+        // every saved note starts prerollSeconds (30 ms) before its pick, wherever it was played
+        const auto library = Library::load (folder);
+        auto checked = 0, wrong = 0;
+        for (int f = 0; f <= numFrets; ++f)
+            for (int l = 0; l < renders::spec (a).layers; ++l)
+                for (const auto stroke : { Stroke::down, Stroke::up })
+                    for (int rr = 0; rr < renders::spec (a).roundRobins; ++rr)
+                        if (const auto* t = library->exact (a, 1, f, l, stroke, rr))
+                        {
+                            ++checked;
+                            if (std::abs (t->pickSeconds - renders::prerollSeconds) > 0.004)
+                                ++wrong;
+                        }
+        CHECK (checked == report.written);
+        CHECK (wrong == 0);
+        folder.deleteRecursively();
+    }
+}
+
+TEST_CASE ("0.7.9: the player guides: a count-in before every note, a higher count-in at each new fret or dynamic, a stop tick; the cue sheet", "[guitar][guide]")
+{
+    using namespace guitar::guide;
+    for (const auto a : { Articulation::sustain, Articulation::mute })
+    {
+        INFO ((a == Articulation::sustain ? "sustain" : "palm mute"));
+        const auto list = renders::takes (a, 0);
+        const auto rate = 22050.0;
+        const auto clicks = clickTrack (a, 0, rate);
+        CHECK ((double) clicks.size() / rate > renders::lengthSeconds (a, 0));
+        // the pitch of a click starting at `seconds` (zero crossings over its first 20 ms), 0 if nothing's there
+        const auto pitchAt = [&] (double seconds)
+        {
+            const auto from = (size_t) std::lround (seconds * rate), n = (size_t) (0.02 * rate);
+            auto crossings = 0;
+            auto loud = 0.0f;
+            for (size_t i = from + 1; i < from + n && i < clicks.size(); ++i)
+            {
+                crossings += (clicks[i - 1] < 0.0f) != (clicks[i] < 0.0f) ? 1 : 0;
+                loud = std::max (loud, std::abs (clicks[i]));
+            }
+            return loud < 0.01f ? 0.0 : crossings / 2.0 / 0.02;
+        };
+        for (const auto i : { (size_t) 0, (size_t) 1, (size_t) 4, (size_t) 12, list.size() - 1 })
+        {
+            INFO ("note " << i);
+            const auto t = list[i].noteSeconds;
+            const auto countWanted = startsGroup (list, i) ? changeClickHz : countClickHz;
+            for (int beat = 1; beat <= countInBeats; ++beat)
+                CHECK_THAT (pitchAt (t - beat * beatSeconds), Catch::Matchers::WithinRel (countWanted, 0.06));
+            CHECK_THAT (pitchAt (t), Catch::Matchers::WithinRel (noteClickHz, 0.06));                                     // play here
+            CHECK_THAT (pitchAt (t + renders::spec (a).holdSeconds), Catch::Matchers::WithinRel (stopClickHz, 0.1));       // stop here
+        }
+        // a new group: the first note, each new fret, each new dynamic / degree
+        CHECK (startsGroup (list, 0));
+        CHECK_FALSE (startsGroup (list, 1));
+        const auto perGroup = 2 * renders::spec (a).roundRobins;   // every down, then every up
+        CHECK (startsGroup (list, (size_t) perGroup));
+        CHECK (list[(size_t) perGroup].layer == 1);
+        // the cue sheet: a title, a header and one row per note, its time as the timeline shows it
+        const auto sheet = juce::StringArray::fromLines (cueSheet (a, 0).trimEnd());
+        REQUIRE (sheet.size() == 2 + (int) list.size());
+        CHECK (sheet[0].contains (renders::fileName (a, 0)));
+        CHECK (sheet[2] == juce::String ("1,0:02.25,0 (open),") + (a == Articulation::mute ? "Degree 1 (tightest)" : "Soft") + ",Down,1,NEW");
+        CHECK (sheet[3].startsWith ("2," + timeText (list[1].noteSeconds) + ",0 (open),"));
+        CHECK (sheet[3].contains (",Down,2,"));
+        CHECK (sheet[2 + perGroup / 2].contains (",Up,1,"));
+    }
+    CHECK (timeText (62.25) == "1:02.25");
+    CHECK (timeText (3202.0) == "53:22.00");
+    CHECK (guideFileName (Articulation::mute, 0) == "PR7-I Mute v2 - String 7 (low A) - guide");
 }

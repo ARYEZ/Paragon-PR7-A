@@ -55,6 +55,11 @@ RendersPage::RendersPage (ParagonX1AudioProcessor& p)
     saveAllButton.setTooltip ("Save every render list (sustain and palm mute, all seven strings) and the noise lists into a folder");
     saveAllButton.onClick = [this] { saveAllLists(); };
     renders.addAndMakeVisible (saveAllButton);
+    guidesButton.setTooltip ("For a guitarist recording the lists on a real guitar: a click track with a count-in before every note "
+                             "(three clicks, play on the fourth; higher clicks when the fret or dynamic changes, a low tick to stop the "
+                             "string) and a cue sheet of every note, for each sustain and palm-mute list. About 1.5 GB in all");
+    guidesButton.onClick = [this] { savePlayerGuides(); };
+    renders.addAndMakeVisible (guidesButton);
     for (int s = guitar::numStrings - 1; s >= 0; --s)   // high E first, as the fretboard
         rows.push_back (std::make_unique<StringRow> (processor, s, [this] { return shown; }));
     std::reverse (rows.begin(), rows.end());           // rows[string]
@@ -83,6 +88,8 @@ void RendersPage::refresh()
     const auto folder = processor.getGuitarFolder();
     folderLabel.setText (folder.getFullPathName(), juce::dontSendNotification);
     folderLabel.setTooltip (folder.getFullPathName());
+    guidesButton.setButtonText (processor.isSavingGuides() ? "SAVING GUIDES..." : "SAVE PLAYER GUIDES...");
+    guidesButton.setEnabled (! processor.isSavingGuides());
     juce::String status;
     if (processor.getLoadProgress() >= 0.0f)
         status = "Loading...";
@@ -184,6 +191,21 @@ void RendersPage::saveAllLists()
                           });
 }
 
+void RendersPage::savePlayerGuides()
+{
+    chooser = std::make_unique<juce::FileChooser> ("A folder for the player guides",
+                                                   juce::File::getSpecialLocation (juce::File::userDocumentsDirectory));
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                          [this] (const juce::FileChooser& c)
+                          {
+                              if (const auto f = c.getResult(); f != juce::File())
+                              {
+                                  processor.savePlayerGuides (f);
+                                  refresh();
+                              }
+                          });
+}
+
 void RendersPage::paint (juce::Graphics&) {}
 
 void RendersPage::resized()
@@ -214,7 +236,12 @@ void RendersPage::resized()
         noisesTab.setBounds (tabs.removeFromLeft (120));
         c.removeFromTop (6);
         auto top = c.removeFromTop (54);
-        saveAllButton.setBounds (top.removeFromRight (160).withSizeKeepingCentre (160, 30));
+        {
+            auto buttons = top.removeFromRight (190);
+            saveAllButton.setBounds (buttons.removeFromTop (26));
+            buttons.removeFromTop (2);
+            guidesButton.setBounds (buttons.removeFromTop (26));
+        }
         top.removeFromRight (12);
         renderHelp.setBounds (top);
         c.removeFromTop (6);

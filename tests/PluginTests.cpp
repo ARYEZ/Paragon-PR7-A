@@ -933,3 +933,14 @@ TEST_CASE ("AURORA's pearl is 10% less bright; OBSIDIAN is unchanged", "[ui]")
                 ++blackDifference;
     CHECK (blackDifference == 0);
 }
+
+// 0.7.9 (hidden): PARAGON_GUIDES=<folder> ParagonX1Tests "[player-guides]" writes every player guide and cue sheet there,
+// as SAVE PLAYER GUIDES does (about 1.5 GB), to check them by hand.
+TEST_CASE ("0.7.9: write the player guides", "[.][player-guides]")
+{
+    const auto path = juce::SystemStats::getEnvironmentVariable ("PARAGON_GUIDES", {});
+    if (path.isEmpty())
+        SKIP ("PARAGON_GUIDES not set");
+    ParagonX1AudioProcessor processor;
+    CHECK (processor.savePlayerGuidesNow (juce::File (path)));
+}

@@ -36,6 +36,7 @@ private:
     void timerCallback() override;
     void chooseFolder();
     void saveAllLists();
+    void savePlayerGuides();
 
     ParagonX1AudioProcessor& processor;
     SynthPanel guitarPanel { "THE GUITAR" }, renders { "RENDERS" };
@@ -45,7 +46,8 @@ private:
     std::vector<std::unique_ptr<NoiseRow>> noiseRows;
     guitar::Articulation shown = guitar::Articulation::sustain;
     juce::Label folderLabel, guitarStatus, renderHelp;
-    juce::TextButton chooseButton { "CHOOSE FOLDER..." }, reloadButton { "RELOAD" }, saveAllButton { "SAVE ALL LISTS..." };
+    juce::TextButton chooseButton { "CHOOSE FOLDER..." }, reloadButton { "RELOAD" }, saveAllButton { "SAVE ALL LISTS..." },
+                     guidesButton { "SAVE PLAYER GUIDES..." };   // 0.7.9
     std::vector<std::unique_ptr<StringRow>> rows;
     std::unique_ptr<juce::FileChooser> chooser;
 };
