@@ -389,15 +389,19 @@ else:
     # the tuners: a black-chrome post and bushing on the face, the gear and button off the low strings' edge
     POSTS = [(H0 + x / 1000.0, y / 1000.0) for x, y in head["posts"]]
     # which edge the tuners hang off: the low strings' (+y, the RG's) or, with "tuners": "treble" in the file, the treble
-    # strings' (-y: a pointed 7-in-line headstock with its buttons along the treble edge)
-    side = -1.0 if head.get("tuners") == "treble" else 1.0
-    def edge_y(x):   # that edge at x (the outline's largest y there, or smallest for the treble edge)
+    # strings' (-y: a pointed 7-in-line headstock with its buttons along the treble edge), or with "split" each post's own
+    # edge (a 4 + 3 headstock: the low strings' posts on the low strings' edge, the rest on the treble edge)
+    def side_of(py_):
+        mode = head.get("tuners")
+        return (1.0 if py_ > 0 else -1.0) if mode == "split" else (-1.0 if mode == "treble" else 1.0)
+    def edge_y(x, side):   # that edge at x (the outline's largest y there, or smallest for the treble edge)
         near = [p[1] * side for p in hv if abs(p[0] - x) < 0.004]
         return side * max(near) if near else side * 0.03
     for k, (px_, py_) in enumerate(POSTS):
+        side = side_of(py_)
         cylinder("bushing %d" % k, 0.0042, 0.002, (px_, py_, face_z + 0.001), CHROME, verts=24)
         cylinder("post %d" % k, 0.0028, 0.010, (px_, py_, face_z + 0.005), CHROME, verts=20)
-        ey = edge_y(px_)
+        ey = edge_y(px_, side)
         cylinder("shaft %d" % k, 0.0016, 0.012, (px_, ey + side * 0.005, head_z + 0.002), CHROME, rot=(math.pi / 2, 0, 0), verts=12)
         bx, by, bz = px_, ey + side * 0.0125, head_z + 0.002
         box("button %d" % k, (0.0135, 0.0105, 0.007), (bx, by, bz), CHROME, bevel=0.0025, segs=4)
