@@ -388,15 +388,18 @@ else:
     tube("headstock edge", [(p[0], p[1], face_z - 0.0005) for p in edge], 0.0006, NEON_SOFT)
     # the tuners: a black-chrome post and bushing on the face, the gear and button off the low strings' edge
     POSTS = [(H0 + x / 1000.0, y / 1000.0) for x, y in head["posts"]]
-    def edge_y(x):   # the low strings' edge at x (the outline's largest y there)
-        near = [p for p in hv if abs(p[0] - x) < 0.004]
-        return max(p[1] for p in near) if near else 0.03
+    # which edge the tuners hang off: the low strings' (+y, the RG's) or, with "tuners": "treble" in the file, the treble
+    # strings' (-y: a pointed 7-in-line headstock with its buttons along the treble edge)
+    side = -1.0 if head.get("tuners") == "treble" else 1.0
+    def edge_y(x):   # that edge at x (the outline's largest y there, or smallest for the treble edge)
+        near = [p[1] * side for p in hv if abs(p[0] - x) < 0.004]
+        return side * max(near) if near else side * 0.03
     for k, (px_, py_) in enumerate(POSTS):
         cylinder("bushing %d" % k, 0.0042, 0.002, (px_, py_, face_z + 0.001), CHROME, verts=24)
         cylinder("post %d" % k, 0.0028, 0.010, (px_, py_, face_z + 0.005), CHROME, verts=20)
         ey = edge_y(px_)
-        cylinder("shaft %d" % k, 0.0016, 0.012, (px_, ey + 0.005, head_z + 0.002), CHROME, rot=(math.pi / 2, 0, 0), verts=12)
-        bx, by, bz = px_, ey + 0.0125, head_z + 0.002
+        cylinder("shaft %d" % k, 0.0016, 0.012, (px_, ey + side * 0.005, head_z + 0.002), CHROME, rot=(math.pi / 2, 0, 0), verts=12)
+        bx, by, bz = px_, ey + side * 0.0125, head_z + 0.002
         box("button %d" % k, (0.0135, 0.0105, 0.007), (bx, by, bz), CHROME, bevel=0.0025, segs=4)
         # a soft neon line round each button's top and round each post (black chrome alone vanishes in the dark scene)
         hw, hh, r = 0.0055, 0.0040, 0.0012
@@ -416,11 +419,12 @@ else:
     tc.body = "PARAGON"
     tc.font = bpy.data.fonts.load(font_path)
     tc.align_x = "CENTER"; tc.align_y = "CENTER"
-    tc.size = float(os.environ.get("GUITAR_HEAD_NAME_SIZE", "0.027"))
+    where = head.get("name", {})   # (where the file puts the name: x / y in mm from the nut, angle in degrees, size in m)
+    tc.size = float(os.environ.get("GUITAR_HEAD_NAME_SIZE", str(where.get("size", 0.027))))
     tc.extrude = 0.0002
     name = link(bpy.data.objects.new("headstock name", tc))
-    name.location = (H0 + 0.121, -0.0255, face_z + 0.0004)
-    name.rotation_euler = (0, 0, math.radians(-9.0))
+    name.location = (H0 + where.get("x", 121.0) / 1000.0, where.get("y", -25.5) / 1000.0, face_z + 0.0004)
+    name.rotation_euler = (0, 0, math.radians(where.get("angle", -9.0)))
     name.data.materials.append(NEON_SOFT)
 
 # ================================================================ pickups, bridge, controls
@@ -448,7 +452,7 @@ for s in range(7):
     y = string_y(s, X_BRIDGE)
     box("saddle %d" % s, (0.014, 0.0085, 0.013), (X_BRIDGE - 0.004, y, TOP + 0.0075), CHROME, bevel=0.0012)
 # a volume knob and the pickup switch
-if not HEADLESS:   # (the RG's knob and switch: off the window either way; a headless body is smaller there)
+if not HEADLESS and os.environ.get("GUITAR_CONTROLS", "0") == "1":   # (the RG's knob and switch, placed for its body: left out unless asked for, as PR7-I 0.7.2)
     kx, ky = B(-62, -118)
     cylinder("knob", 0.010, 0.016, (kx, ky, TOP + 0.008), CHROME, verts=48)
     bpy.ops.mesh.primitive_torus_add(major_radius=0.0085, minor_radius=0.0006, location=(kx, ky, TOP + 0.0162))
