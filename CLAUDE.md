@@ -79,6 +79,11 @@ plus the body tracer (commit `9c0dc39`), as PR7-I started from PR7-D.
   `DockPanels.*`, `Finish.*`, `Icons.*`, `EditorSnapshot.cpp`, `UpdateTests.cpp`) over PR7-I 0.7.8's: the same feature,
   already PR7-A's; files that merged without a conflict (`DockPanels.h`, `Finish.h`, `Icons.cpp`) had to be put back
   too, or the feature is declared twice.
+- **0.6.0 (PR7-I 0.9.0's ART STYLE and BACKGROUND):** the code as PR7-I's (`ui/ArtStyle.*`, SETTINGS > ART STYLE, the
+  test); PR7-A's own: the strings ("Paragon PR7-A Background.<ext>", the alert), and **its own pictures** in
+  `resources/guitar/art/` rendered from PR7-A's body with `guitar3d.py`'s PR7-A defaults (headless, zoom 0.85; the
+  geometry unchanged, checked) through `art/comic_dress.py` / `art/finish.py`. The accent stripes sit where they land
+  on this body's lacquer (checked in the snapshots).
 - **Release workflow:** `Paragon PR7-A.vst3`, `ParagonPR7-A-${TAG}-...` zips, "Paragon PR7-A ${TAG}" (the seed commit
   switched the release job off; 0.1.0 switched it back on).
 - **README, CHANGELOG** (from 0.1.0).
@@ -200,6 +205,22 @@ This repository starts as a copy of **Paragon PR7-D** (the drum instrument, repo
   "<list> - guide.wav" / "<list> - cue sheet.csv"; ~1.4 GB, ~5 s. Hidden test `"[player-guides]"`
   (`PARAGON_GUIDES=<folder>`) writes them. Builds now need `libcurl4-openssl-dev` (0.7.8's update checks): reconfigure
   after installing it.
+- **0.8.0, 75% with half the headstock** (the owner: "show me the PR7-I at 75% ... would we now see some of the headstock";
+  mock-ups at 75% with the nut at x 1560 (none), 1300 (about half) and 1070 (all of it; fret 24 at the window's edge),
+  "I like option 3"): `guitar3d.py`'s defaults `GUITAR_ZOOM` 0.75, `GUITAR_NUT_X` 1300 (neck y 550); the geometry: nut x
+  1300, fret 24 ~266. PARAGON is cut at the window's edge (the owner saw it so in the mock-up). The string names follow the
+  nut (`fretX (0) + 25`, was a fixed 1585). **PR7-A doesn't follow** (headless, nothing to show past its nut; its own
+  85% / 1560 defaults and geometry): the two plugins' frets no longer line up. Snapshots checked (notes on the new frets).
+- **0.8.1, the PR7-I mark on the headstock** (the owner: the Inter PARAGON "very plain"; mock-ups of PARAGON in Inter, PARAGON in
+  the logo's lettering and the PR7-I mark: "go with 3"; then "add some of the similar kind of flair ... with the accent lines",
+  after a maker's headstock photo; "3a and have the caption say Paragon"): `guitar3d.py`'s defaults `GUITAR_HEAD_MARK` pr7i
+  (Logo.cpp's letters as polygons, the speed cuts clipped out, leaned 0.3; "block" spells PARAGON in them, "inter" the old
+  font), `GUITAR_HEAD_MARK_X` 68 mm (was 121: past the window at 75%), `GUITAR_HEAD_NAME_SIZE` 0.02 x `GUITAR_HEAD_MARK_SCALE`
+  0.8 (the mark sized to the Inter name's width, then scaled), the 7 `ff8a3a` glowing 12, `GUITAR_HEAD_FLAIR` 2 (our own
+  accents: a neon pinstripe 3.2 mm inside the treble edge, a tapered swoosh under the mark, the caption `GUITAR_HEAD_CAPTION`
+  PARAGON in the plugin's font); the geometry unchanged (checked). When PR7-A / PR7-N take this script: PR7-A is headless
+  (none of it renders); PR7-N's mark text would need its own letters.
+- **0.9.0, ART STYLE and BACKGROUND** (the owner, after mock-ups: a comic / painted-poster look modelled on a banner they liked, "B's guitar" on "the Tron grid but in the comic artstyle", then "all 7 strings", "the accent stripe ... in the gradient", "the option to set a background", "Show it as is...make it a choice you switch in SETTINGS"): `ui/ArtStyle.*` (namespace, as `Finish`: `Style { tron, comic }`, `Background { grid, picture }`, saved by number in Finish's settings file as `artStyle` / `artBackground` / `artPicture`; `choosePicture` keeps a copy "Paragon PR7-I Background.<ext>" beside the settings file; `remember = false` for tests and snapshots; `picture()` makes the page's 3200 x 1800 picture once per change: TRON `guitar.jpg`, COMIC `art/comic.jpg`, or the person's picture (scaled to cover, **never `familyHues`**: the owner's "show it as is", the one exception to the colour rule) with `art/<style>-layer.jpg` (family hues) x `art/<style>-layer.png` (mask) laid over it). `GuitarView::picture()` returns it; the page repaints on `ArtStyle::changes()`. SETTINGS > ART STYLE (right column, under PRESETS): TRON COMIC | GRID, YOUR PICTURE (enabled once a picture is chosen), CHOOSE PICTURE... **Making the pictures:** `resources/guitar/README.md` (Blender 5 `bpy` module, `GUITAR_LAYERS` / `GUITAR_STYLE=comic` / `GUITAR_FLOOR=0` in `guitar3d.py`, `art/comic_dress.py`, `art/finish.py`); the geometry is unchanged (checked). PR7-A / PR7-N would need their own renders (their bodies) to offer it. Snapshots `PARAGON_SNAPSHOT_ART=comic`, `PARAGON_SNAPSHOT_BACKGROUND=<picture>`. Test "0.9.0: ART STYLE ..." (COMIC differs and is in the family's colours, seven bold strings, a blue picture stays blue round the guitar, GRID gives back the old picture exactly, a non-picture refused, the SETTINGS keys lit as chosen).
 - **0.4.0 engine / processor:** `FretSettings::capo / span`, `handSpan (mode, span)`, `followHand (..., span, capo)` (capo's fret = open); `Settings::capo, handSpan, handResetSeconds, mono, attack`; `PickMode::economy` (crossing to the next string the way the pick moves keeps the stroke); MONO (newest / highest source only, other held voices stopped); ATTACK (voice gain x (1 + 1.5 x attack x vel/127) decaying, tau 10 ms: not a pick-noise sample); `getNowPlaying` (atomics). `guitar/PolyWindow.*`: every event delayed by the window (latency reported via AsyncUpdater), note-ons within it pulled to the first one's sample, keyswitches first, never past an earlier note-off of the same key. BITE: RBJ peak 400 Hz Q 0.9 -6 dB and 3 kHz shelf +6 dB at full. PERFORMANCE is not a parameter: `applyPerformance` sets fretMode / mono / handSpan / handPosition, `currentPerformance` shows the match or Custom. Parameters hint 4: `capo`, `handSpan` (choices Auto, 2..8), `handReset`, `mono`, `polyWindow`, `bite`, `attack`; `pickModeNames` + Economy. Tests: GuitarTests (capo / span fretting, mono, economy, attack, hand reset, capo played, now playing, poly window), PluginTests (the page's controls, capo drag, performance, **the page's pixels all in the family's hues** (the palette test 0.3.0 asked for), BITE levels, latency, old presets).
 
 ## Rules (from the owner and the family's CLAUDE.md files)

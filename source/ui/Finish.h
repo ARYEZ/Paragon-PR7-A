@@ -20,6 +20,9 @@
 // window repaints when it changes.
 namespace Finish
 {
+    /** The settings file PR7-A keeps its finish (and ART STYLE) in. */
+    juce::PropertiesFile::Options settingsOptions();
+
     // Saved by number: only ever add to the end. retiredPearlWhite (0) is
     // only ever read from an old settings file, and opens as Obsidian;
     // obsidian (1) was Pearl Black, aurora (2) Pearl White + Neon.

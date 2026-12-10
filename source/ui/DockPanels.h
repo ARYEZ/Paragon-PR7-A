@@ -37,6 +37,9 @@ public:
     juce::ToggleButton& getAutoUpdatesToggle() noexcept { return autoUpdates; }
     juce::TextButton* getRemoveButton (int row) { return row < (int) linkRows.size() ? linkRows[(size_t) row]->remove.get() : nullptr; }
 
+    // ART STYLE (0.9.0), for tests: TRON, COMIC, GRID, YOUR PICTURE, CHOOSE PICTURE...
+    juce::TextButton& getArtButton (int i) { juce::TextButton* b[] { &tronStyle, &comicStyle, &gridBackground, &pictureBackground, &choosePicture }; return *b[i]; }
+
 private:
     void timerCallback() override;
     void rebuildLinks();
@@ -58,8 +61,13 @@ private:
     ParagonX1AudioProcessor& processor;
     juce::TextButton openFolder { "OPEN PRESETS FOLDER" };
     juce::TextButton obsidian { "OBSIDIAN" }, aurora { "AURORA" };   // FINISH (0.7.0)
-    juce::Rectangle<int> keysArea, finishArea, rigsArea, aboutArea;
+    juce::Rectangle<int> keysArea, finishArea, rigsArea, aboutArea, artArea;
     void showFinish();
+    // ART STYLE (0.9.0): the GUITAR page's look and what's behind the guitar.
+    juce::TextButton tronStyle { "TRON" }, comicStyle { "COMIC" }, gridBackground { "GRID" }, pictureBackground { "YOUR PICTURE" },
+                     choosePicture { "CHOOSE PICTURE..." };
+    void showArt();
+    std::unique_ptr<juce::FileChooser> pictureChooser;
     ParamControl namesChoice;
 
     juce::TextButton checkUpdates { "CHECK FOR UPDATES" };
