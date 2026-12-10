@@ -93,6 +93,8 @@ README, CHANGELOG, this section). If PR7-I re-renders its guitar (a look change)
 its own outline and `GUITAR_HEADLESS=1`. Each PR7-A release gets its own version and CHANGELOG section saying which
 PR7-I version it matches.
 
+**Not from PR7-I: its ART STYLE / BACKGROUND (PR7-I 0.9.0)** (the owner, Dec 2026: not wanted here). When merging PR7-I, leave out `source/ui/ArtStyle.*`, `resources/guitar/art/`, the SETTINGS section, its test and binary data.
+
 ---
 
 The notes below are PR7-I's (the shared code's history and rules); read "PR7-I" there as the shared design.
